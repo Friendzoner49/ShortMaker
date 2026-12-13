@@ -1,0 +1,85 @@
+SHORTMAKER - GHÉP NHẠC CHO VIDEO DỌC
+====================================
+
+Cài đặt
+-------
+1. Giải nén cả thư mục ShortMaker ra một chỗ bất kỳ (ví dụ D:\ShortMaker).
+   Giữ nguyên thư mục "ffmpeg", "yt-dlp" và tệp "WebView2Loader.dll" nằm cạnh ShortMaker.exe.
+2. Mở ShortMaker.exe. Lần đầu Windows có thể hiện "Windows protected your PC"
+   vì ứng dụng chưa được ký số: bấm "More info" rồi "Run anyway".
+
+Thư mục lưu
+-----------
+Bấm nút "Chọn thư mục lưu" ở góc trên bên phải để chọn một thư mục chung.
+App sẽ tạo trong đó:
+  Nhạc\   nhạc tải bằng link
+  Video\  nơi gợi ý lưu video xuất
+  Tạm\    bản xem trước tạm thời, tự xoá khi tắt app
+Chưa chọn thì nhạc tải về nằm trong Music\ShortMaker, video xuất gợi ý lưu
+cạnh video gốc.
+
+Cách dùng
+---------
+1. Nhấn đúp vào khung video bên trái (hoặc kéo thả tệp video vào cửa sổ,
+   hoặc Ctrl + O). Nhấn đúp lần nữa để đổi sang video khác.
+   Bấm một lần vào khung video để phát / dừng.
+2. Ở dải hình "Đoạn video":
+   - Kéo tay cầm vàng bên trái để chọn điểm đầu, bên phải để chọn điểm cuối.
+   - Kéo phần giữa khung vàng để dời cả đoạn.
+   - Hoặc gõ số giây vào ô "Bắt đầu" / "Kết thúc".
+   - Ô "Tối đa" mặc định 59,999 giây, đoạn chọn không bao giờ dài hơn số này.
+     Khi xuất, app đo lại tệp thật và tự cắt bớt nếu cần, nên tệp luôn dưới
+     1 phút. Vì khung hình cuối được tính trọn, độ dài thật thường dừng ở
+     khung hình gần nhất: 59,967 giây với video 30 fps, 59,984 giây với 60 fps.
+3. Nhấn đúp vào khung dạng sóng ở thẻ "Nhạc nền" (hoặc kéo thả tệp nhạc:
+   mp3, m4a, wav, flac, opus, webm…, hoặc Ctrl + M),
+   hoặc dán link YouTube vào ô ở thẻ "Nhạc nền" rồi bấm "Tải nhạc".
+   Kéo khung màu trên dạng sóng để chọn đoạn nhạc, giống trên Instagram.
+   Bấm (không kéo) vào một chỗ trên dạng sóng để nghe ngay từ chỗ đó; bấm ra
+   ngoài khung thì khung chuyển tới, bắt đầu đúng chỗ bấm.
+4. Bấm nút phát (hoặc phím cách) để xem thử video có nhạc.
+5. Chọn cách xuất rồi bấm "Xuất video" và chọn nơi lưu.
+6. Xuất xong, bấm "Làm video khác" (hoặc F2) để làm lại từ đầu: video, nhạc,
+   đoạn cắt, âm lượng đều được xoá. Thư mục lưu, phím tắt và độ dài tối đa
+   vẫn giữ nguyên.
+
+Tải nhạc bằng link
+------------------
+- App dùng yt-dlp lấy luồng âm thanh tốt nhất mà trang có, chỉ tách ra chứ
+  không nén lại, nên giữ nguyên chất lượng gốc. Bài tải về được lưu trong
+  thư mục Nhạc trong thư mục lưu (hoặc Music\ShortMaker nếu chưa chọn) và
+  tự nạp vào ô nhạc.
+- YouTube hay thay đổi, nếu tải bị lỗi hãy bấm "Cập nhật yt-dlp" rồi thử lại.
+- yt-dlp cần Deno để tải YouTube đầy đủ. Nếu app báo "Chưa có Deno", mở
+  Terminal và chạy:  winget install DenoLand.Deno   rồi mở lại app.
+- Chỉ tải nhạc bạn có quyền dùng. Cắt dưới 1 phút không giúp tránh Content ID.
+
+Phóng to dải nhạc và phím tắt
+-----------------------------
+- Nút + / − trên dải nhạc, hoặc giữ Ctrl rồi lăn chuột (phóng to tại chỗ con
+  trỏ). Khi đã phóng to, lăn chuột để cuộn ngang, hoặc kéo thanh nhỏ bên dưới.
+- Phím mặc định:
+    =  phóng to        -  thu nhỏ        0  xem cả bài
+    ←/→  xê dịch đoạn nhạc 0,1 giây     Shift + ←/→  xê dịch 1 giây
+    Phím cách  phát / dừng (dừng đúng chỗ, bấm lại thì phát tiếp từ đó)
+    R  nghe lại từ đầu đoạn
+    Ctrl + O  chọn video    Ctrl + M  chọn nhạc    F2  làm video khác
+- Bấm "Phím tắt" để đổi phím và độ dài bước. Thiết lập được lưu lại cho
+  những lần mở sau.
+
+Hai cách xuất
+-------------
+- Giữ nguyên gốc (mặc định): không nén lại hình, chất lượng y hệt bản gốc,
+  xuất trong vài giây. Điểm đầu tự khớp vào "khung hình chính" gần nhất
+  (các vạch nhỏ dưới dải hình), nên có thể lệch vài phần mười giây.
+- Cắt chính xác từng khung hình: nén lại bằng card NVIDIA (NVENC) ở chất lượng
+  rất cao, giữ độ phân giải, fps và màu HDR gốc. Không có card NVIDIA thì
+  tự chuyển sang CPU (chậm hơn).
+
+Ghi chú
+-------
+- Tiếng gốc của video luôn được bỏ, chỉ còn bài nhạc đã chọn.
+- Nếu bài nhạc ngắn hơn đoạn video, phần cuối sẽ im lặng.
+- Video HEVC của điện thoại đôi khi không xem trước được ngay; ứng dụng sẽ tự
+  tạo bản xem trước nhẹ. Video xuất ra vẫn lấy từ tệp gốc.
+- Tệp nhật ký (để báo lỗi): %TEMP%\ShortMaker.log

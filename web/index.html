@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShortMaker</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo"></span>ShortMaker <small>ghép nhạc cho video dọc</small></div>
+  <div class="actions">
+    <button id="btnDir" class="btn ghost" title="Chọn thư mục chung để lưu nhạc tải về, video xuất và tệp tạm">
+      <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span id="dirLabel">Chọn thư mục lưu</span>
+    </button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main class="layout">
+  <section class="stage">
+    <div class="phone" id="phone" title="Nhấn đúp để chọn video khác">
+      <video id="video" muted playsinline preload="auto"></video>
+      <div class="empty" id="emptyVideo">
+        <svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2.5l4-2.5v12l-4-2.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
+        <div>Nhấn đúp để chọn video dọc</div>
+        <small>hoặc kéo thả tệp vào đây</small>
+      </div>
+      <div class="overlay hidden" id="overlay"><div class="spinner"></div><div id="overlayText"></div></div>
+      <div class="durbadge hidden" id="durBadge">0</div>
+      <button class="bigplay hidden" id="bigPlay" aria-label="Phát">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+    </div>
+    <div class="transport">
+      <button id="btnPlay" class="round" aria-label="Phát / dừng" title="Phát / dừng (phím cách)">
+        <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <span id="timeLabel" class="mono">0:00.0 / 0:00.0</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>Đoạn video</h2>
+        <span class="file" id="videoName">Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn</span>
+      </div>
+      <div class="chips" id="videoChips"></div>
+      <div class="trim disabled" id="trim">
+        <div class="thumbs" id="thumbs"></div>
+        <div class="kf" id="kfTicks"></div>
+        <div class="shade" id="shadeL"></div>
+        <div class="shade" id="shadeR"></div>
+        <div class="sel" id="sel"><div class="handle l" title="Kéo để chọn điểm đầu"></div><div class="handle r" title="Kéo để chọn điểm cuối"></div></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <div class="fields">
+        <label>Bắt đầu <input id="inStart" type="number" step="0.001" min="0" disabled><span>giây</span></label>
+        <label>Kết thúc <input id="inEnd" type="number" step="0.001" min="0" disabled><span>giây</span></label>
+        <label>Độ dài <b id="lenLabel" class="mono">0,0 giây</b></label>
+        <label title="Độ dài tối đa của video xuất ra">Tối đa <input id="inMax" type="number" value="59.999" min="1" max="59.999" step="0.001"><span>giây</span></label>
+      </div>
+      <div class="hint" id="kfHint"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Nhạc nền</h2>
+        <span class="file" id="audioName">Chưa chọn nhạc, nhấn đúp vào khung dạng sóng để chọn</span>
+      </div>
+      <div class="ytrow">
+        <input id="ytUrl" type="text" spellcheck="false" placeholder="Dán link YouTube để tải nhạc chất lượng cao nhất">
+        <button id="btnYt" class="btn">
+          <svg viewBox="0 0 24 24"><path d="M11 4h2v9.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM5 18h14v2H5z"/></svg>
+          Tải nhạc
+        </button>
+      </div>
+      <div class="ytstatus hidden" id="ytStatus">
+        <div class="bar"><i id="ytBar"></i></div>
+        <div class="ptext"><span id="ytText"></span><button id="btnYtCancel" class="link">Huỷ</button></div>
+      </div>
+      <div class="ytinfo" id="ytInfo"></div>
+      <div class="wavebar">
+        <div class="zoom">
+          <button id="zOut" class="ibtn" title="Thu nhỏ">−</button>
+          <span id="zLabel" class="mono">1×</span>
+          <button id="zIn" class="ibtn" title="Phóng to">+</button>
+          <button id="zFit" class="link small" title="Xem cả bài">Cả bài</button>
+        </div>
+        <button id="btnKeys" class="link small" title="Đặt phím tắt">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm2 3v2h2V9zm4 0v2h2V9zm4 0v2h2V9zm4 0v2h2V9zM7 13v2h10v-2z"/></svg>
+          Phím tắt
+        </button>
+      </div>
+      <div class="wave" id="waveWrap" title="Bấm để nghe từ chỗ đó, kéo khung để chọn đoạn, nhấn đúp để chọn bài khác">
+        <canvas id="wave"></canvas>
+        <div class="wave-empty" id="waveEmpty">Nhấn đúp để chọn bài nhạc (mp3, m4a, wav, flac, opus…), kéo thả tệp, hoặc dán link ở trên</div>
+      </div>
+      <div class="overview hidden" id="overview"><div class="ov-win" id="ovWin"></div><div class="ov-view" id="ovView"></div></div>
+      <div class="audio-row">
+        <span>Đoạn nhạc: <b id="mLabel" class="mono">–</b></span>
+        <label class="vol">Âm lượng <input type="range" id="vol" min="0" max="150" value="100"><span id="volLabel" class="mono">100%</span></label>
+        <label class="chk"><input type="checkbox" id="fadeIn"> Hiện dần đầu</label>
+        <label class="chk"><input type="checkbox" id="fadeOut"> Nhỏ dần cuối</label>
+      </div>
+      <p class="hint">Tiếng gốc của video sẽ được bỏ, chỉ giữ bài nhạc này. Kéo khung màu để chọn đoạn nhạc; bấm vào một chỗ trên dạng sóng để nghe ngay từ chỗ đó.</p>
+      <p class="hint" id="keyHint"></p>
+      <audio id="audio" preload="auto"></audio>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Xuất video</h2></div>
+      <div class="modes">
+        <label class="mode">
+          <input type="radio" name="mode" value="copy" checked>
+          <div>
+            <b>Giữ nguyên gốc</b> <span class="tag">nhanh nhất</span>
+            <p>Không nén lại hình nên chất lượng, độ phân giải và fps y hệt bản gốc, xuất gần như tức thì. Điểm đầu tự khớp vào khung hình chính gần nhất.</p>
+          </div>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="precise">
+          <div>
+            <b>Cắt chính xác từng khung hình</b> <span class="tag" id="encTag">…</span>
+            <p>Nén lại ở chất lượng rất cao, giữ độ phân giải, fps và màu HDR gốc. Chậm hơn một chút.</p>
+          </div>
+        </label>
+      </div>
+      <button id="btnExport" class="btn primary big" disabled>Xuất video</button>
+      <div class="progress hidden" id="progress">
+        <div class="bar"><i id="bar"></i></div>
+        <div class="ptext"><span id="ptext"></span><button id="btnCancel" class="link">Huỷ</button></div>
+      </div>
+      <div class="result hidden" id="result"></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal hidden" id="keysModal">
+  <div class="dialog" role="dialog" aria-labelledby="keysTitle">
+    <div class="dialog-head">
+      <h2 id="keysTitle">Phím tắt</h2>
+      <button class="ibtn" id="keysClose" title="Đóng">✕</button>
+    </div>
+    <p class="hint">Bấm vào ô phím rồi nhấn tổ hợp phím mới. Esc để huỷ, Backspace để bỏ phím. Thiết lập được lưu cho những lần mở sau.</p>
+    <div class="keys" id="keysList"></div>
+    <div class="steps">
+      <label>Bước nhỏ <input id="stepSmall" type="number" min="0.01" max="10" step="0.01"><span>giây</span></label>
+      <label>Bước lớn <input id="stepBig" type="number" min="0.1" max="60" step="0.1"><span>giây</span></label>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn" id="keysReset">Khôi phục mặc định</button>
+      <button class="btn primary" id="keysDone">Xong</button>
+    </div>
+  </div>
+</div>
+
+<div class="drop hidden" id="dropOverlay"><div>Thả video hoặc bài nhạc vào đây</div></div>
+<div class="toast hidden" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

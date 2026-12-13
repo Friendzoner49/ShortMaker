@@ -1,0 +1,11 @@
+yt-dlp — https://github.com/yt-dlp/yt-dlp
+
+yt-dlp được phát hành theo giấy phép Unlicense (đưa vào phạm vi công cộng):
+https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE
+
+Bản yt-dlp.exe chính thức có gói kèm Python và một số thư viện khác, mỗi thứ
+theo giấy phép riêng, liệt kê tại:
+https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt
+
+ShortMaker chỉ gọi yt-dlp.exe như một chương trình ngoài. Bấm "Cập nhật yt-dlp"
+trong app (hoặc chạy "yt-dlp.exe -U") để lên bản mới nhất.

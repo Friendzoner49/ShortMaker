@@ -1,0 +1,7 @@
+/target
+/dist
+*.log
+# ffmpeg không đưa vào repo: tải riêng khi đóng gói
+/ffmpeg
+*.exe
+*.dll
