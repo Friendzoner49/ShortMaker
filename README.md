@@ -1,77 +1,156 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="ShortMaker">
+
 # ShortMaker
 
-Ứng dụng Windows gọn nhẹ để cắt video dọc (Shorts, Reels, TikTok), bỏ tiếng gốc và ghép một bài nhạc bạn chọn, với khung chọn đoạn nhạc trên dạng sóng giống trình chỉnh sửa của Instagram. Video xuất ra luôn dưới 1 phút và giữ nguyên chất lượng gốc.
+**Trim vertical videos for Shorts, Reels and TikTok, drop the original audio and add your own music, all under one minute and at the original quality.**
 
-![Giao diện ShortMaker](docs/screenshot.png)
+**English** · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md) · [Français](README.fr.md) · [中文](README.zh.md) · [Italiano](README.it.md)
 
-## Tính năng
+[![Release](https://img.shields.io/github/v/release/Friendzoner49/ShortMaker?label=release)](https://github.com/Friendzoner49/ShortMaker/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Friendzoner49/ShortMaker/total)](https://github.com/Friendzoner49/ShortMaker/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)](#download)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org)
 
-- Kéo hai tay cầm trên dải hình để chọn điểm đầu, điểm cuối của video. Mặc định tối đa **59,999 giây** (chỉnh được); khi xuất, app đo lại độ dài thật của tệp (tính cả khung hình cuối, độ lệch dấu thời gian và phần đệm âm thanh, theo ffprobe và hộp `mvhd`/`tkhd` của MP4) và tự cắt bớt nếu vượt, nên tệp luôn dưới 60,000 giây.
-- Chọn nhạc từ máy: mp3, m4a, aac, wav, flac, ogg, opus, webm, wma…; kéo khung trên dạng sóng để chọn đoạn nhạc.
-- Dán link YouTube để tải nhạc bằng [yt-dlp](https://github.com/yt-dlp/yt-dlp): lấy luồng âm thanh tốt nhất và chỉ tách ra, không nén lại (thường là Opus ~160 kbps hoặc AAC), rồi tự nạp vào ô nhạc. Có nút cập nhật yt-dlp ngay trong app.
-- Phóng to, thu nhỏ dải nhạc để căn chính xác (Ctrl + lăn chuột, nút +/−), xê dịch đoạn nhạc theo bước nhỏ/bước lớn bằng phím. Phím tắt đặt lại được trong mục **Phím tắt** và được lưu ở `%LOCALAPPDATA%\ShortMaker\settings.json`.
-- Phát thử video kèm nhạc đã khớp thời gian; bấm vào một chỗ trên dạng sóng để nghe ngay từ chỗ đó.
-- Chọn một **thư mục lưu** chung: nhạc tải về vào `Nhạc\`, video xuất gợi ý lưu vào `Video\`, tệp tạm vào `Tạm\` (tự xoá khi tắt app). Thiết lập được nhớ cho lần sau.
-- Nhấn đúp vào khung video hoặc khung dạng sóng để chọn tệp (Ctrl + O, Ctrl + M), hoặc kéo thả tệp từ Explorer vào cửa sổ.
-- Xuất xong bấm **Làm video khác** (F2) để làm video tiếp theo từ đầu; thư mục lưu, phím tắt và độ dài tối đa được giữ.
-- Hai cách xuất:
-  - **Giữ nguyên gốc**: sao chép luồng hình, không nén lại, xong trong vài giây; điểm đầu tự khớp vào keyframe.
-  - **Cắt chính xác từng khung hình**: nén lại bằng NVIDIA NVENC (HEVC/H.264, `-cq 17–18`, preset p6), tự chuyển sang x264/x265 trên CPU nếu không có card NVIDIA.
-- Giữ độ phân giải, fps gốc (kể cả fps thay đổi của điện thoại), 10-bit và màu HDR (HLG/PQ).
-- Video HEVC mà trình xem không đọc được sẽ có bản xem trước nhẹ tạo tự động; tệp xuất vẫn dùng video gốc.
+<img src="docs/demo/music.gif" width="820" alt="Picking the music segment in ShortMaker">
 
-## Dùng bản có sẵn
+</div>
 
-Tải tệp `ShortMaker-x.y.z-windows-x64.zip` ở mục [Releases](../../releases), giải nén, mở `ShortMaker.exe`. Chi tiết trong [docs/HUONG-DAN.txt](docs/HUONG-DAN.txt).
+## Contents
 
-Yêu cầu: Windows 10/11 64-bit có Microsoft Edge WebView2 Runtime (Windows 11 có sẵn).
+- [Features](#features)
+- [Download](#download)
+- [How to use](#how-to-use)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Export modes](#export-modes)
+- [FAQ](#faq)
+- [Build from source](#build-from-source)
+- [License](#license)
 
-## Cấu trúc
+## Features
 
-```
-src/
-  main.rs     khởi động, tìm ffmpeg, mở máy chủ nội bộ và cửa sổ
-  server.rs   máy chủ HTTP chỉ nghe 127.0.0.1, có mã bí mật cho mỗi lần chạy
-  media.rs    ffprobe/ffmpeg: thông tin video, keyframe, ảnh thu nhỏ, dạng sóng, xuất
-  ytdl.rs     tải âm thanh bằng yt-dlp, cập nhật yt-dlp
-  ui.rs       cửa sổ WebView2 (wry + tao), hộp thoại chọn tệp (rfd), kéo thả
-  util.rs     tiện ích chung
-web/          giao diện (HTML/CSS/JS thuần, được nhúng vào exe)
-assets/       biểu tượng
-scripts/      đóng gói, tạo biểu tượng
-```
+- **Trim the video** by dragging two handles on the filmstrip. The maximum length is **59.999 s** by default; after export ShortMaker measures the real file and trims again if needed, so the result is always under 60 s.
+- **Pick the music segment** on the waveform, just like Instagram's music editor. Zoom in for precise placement, and click anywhere on the waveform to listen from that point.
+- **Download music from a link** with the bundled [yt-dlp](https://github.com/yt-dlp/yt-dlp): best available audio stream, extracted without re-encoding.
+- **Two export modes**: lossless stream copy (done in seconds) or frame-accurate re-encode with NVIDIA NVENC, falling back to the CPU.
+- **Keeps the original** resolution, frame rate (including variable frame rate from phones), 10-bit colour and HDR (HLG/PQ).
+- **Fast workflow**: double-click to pick files, drag and drop from Explorer, one click on **Làm video khác** (new video) to start the next one. Shortcuts can be changed.
+- **Shared folder** for downloaded music, exported videos and temporary files.
+- Small native app (Rust + WebView2), no installer, nothing sent online.
 
-ffmpeg và yt-dlp không nằm trong repo. Khi chạy, ShortMaker tìm `ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe` theo thứ tự: cạnh exe, `ffmpeg\`, `ffmpeg\bin\`, thư mục cùng tên (`yt-dlp\`), `bin\`, rồi `PATH`.
+> The interface is in Vietnamese for now. The steps below give each label with its English meaning.
 
-### Về Deno
+## Download
 
-yt-dlp hiện cần một trình chạy JavaScript để tải YouTube đầy đủ định dạng. ShortMaker tự dùng `deno.exe` (hoặc `node.exe`) nếu có cạnh exe hay trong `PATH`, và báo trong app nếu thiếu. Bản zip không kèm Deno; cài bằng `winget install DenoLand.Deno` rồi mở lại app.
+**[⬇ Download the latest version](https://github.com/Friendzoner49/ShortMaker/releases/latest)** (file `ShortMaker-x.y.z-windows-x64.zip`, about 100 MB)
 
-## Build từ mã nguồn
+1. Unzip the whole folder anywhere, for example `D:\ShortMaker`. Keep the `ffmpeg` and `yt-dlp` folders and `WebView2Loader.dll` next to `ShortMaker.exe`.
+2. Run `ShortMaker.exe`. The app is not code-signed, so Windows may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
 
-### Trên Windows
+**Requirements:** Windows 10 or 11, 64-bit, with the Microsoft Edge WebView2 Runtime (already included in Windows 11). An NVIDIA graphics card is optional and only speeds up the frame-accurate mode.
 
-1. Cài [Rust](https://rustup.rs) (toolchain MSVC mặc định).
-2. `cargo build --release` → `target\release\shortmaker.exe` (bản MSVC không cần `WebView2Loader.dll`).
-3. Tải ffmpeg bản Windows (ví dụ `ffmpeg-master-latest-win64-gpl-shared.zip` từ BtbN/FFmpeg-Builds), chép `ffmpeg.exe`, `ffprobe.exe` và các `.dll` trong `bin\` vào thư mục `ffmpeg\` cạnh exe.
-4. Tải `yt-dlp.exe` từ [trang phát hành của yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) vào thư mục `yt-dlp\` cạnh exe.
+## How to use
 
-### Build chéo từ Linux
+### 1. Pick the video and the music
+
+Double-click the video frame on the left to choose a vertical video, then double-click the waveform to choose a song (mp3, m4a, wav, flac, opus, webm…). You can also drag files from Explorer, or paste a YouTube link and click **Tải nhạc** (download music).
+
+<img src="docs/demo/pick-files.gif" width="820" alt="Picking a video and a song by double-clicking">
+
+### 2. Trim the video
+
+Drag the left handle for the start and the right handle for the end, or drag the middle to move the whole segment. You can also type seconds into **Bắt đầu** (start) and **Kết thúc** (end). **Tối đa** (maximum) is 59.999 s by default.
+
+<img src="docs/demo/trim-video.gif" width="820" alt="Dragging the trim handles on the filmstrip">
+
+### 3. Choose the part of the song
+
+Drag the coloured window over the waveform. Use **+ / −** or Ctrl + mouse wheel to zoom, click a spot to listen from there, and press Space to pause exactly where you are. The original sound of the video is always removed.
+
+<img src="docs/demo/music.gif" width="820" alt="Zooming the waveform, moving the music window and playing from a point">
+
+### 4. Export and start the next video
+
+Choose an export mode, click **Xuất video** (export) and pick where to save. When it finishes, click **Làm video khác** (new video) to clear everything and start again. Your folder, shortcuts and maximum length are kept.
+
+<img src="docs/demo/export.gif" width="820" alt="Exporting the video and starting a new one">
+
+## Keyboard shortcuts
+
+All shortcuts can be changed under **Phím tắt** (shortcuts) and are saved for next time.
+
+| Action | Default |
+|---|---|
+| Pick video / pick music | Double-click the video / the waveform, or `Ctrl+O` / `Ctrl+M` |
+| Play / pause (stays where it stopped) | `Space` |
+| Replay the music segment from its start | `R` |
+| Zoom in / out / whole song | `=` / `-` / `0`, or `Ctrl` + mouse wheel |
+| Nudge the music segment by 0.1 s / 1 s | `←` `→` / `Shift` + `←` `→` |
+| New video (reset everything) | `F2` |
+
+## Export modes
+
+| Mode | What it does | Speed |
+|---|---|---|
+| **Giữ nguyên gốc** (keep original) | Copies the video stream without re-encoding, identical quality. The start snaps to the nearest keyframe (small marks under the filmstrip). | A few seconds |
+| **Cắt chính xác từng khung hình** (frame-accurate) | Re-encodes with NVIDIA NVENC (HEVC/H.264, `-cq 17–18`, preset p6) at very high quality, keeping resolution, fps and HDR. Falls back to x264/x265 on the CPU without an NVIDIA card. | Slower |
+
+Audio is encoded to AAC 256 kbps, 48 kHz. Fade in and fade out are optional.
+
+## FAQ
+
+**YouTube downloads fail or say "Chưa có Deno" (Deno missing).** yt-dlp needs a JavaScript runtime for YouTube. Install Deno with `winget install DenoLand.Deno`, then restart ShortMaker. If YouTube changed something, click **Cập nhật yt-dlp** (update yt-dlp).
+
+**Will a video under one minute avoid copyright claims?** No. Length does not affect Content ID. Only use music you have the rights to.
+
+**A phone video (HEVC) shows "Đang tạo bản xem trước…".** Your Windows cannot preview HEVC directly, so ShortMaker makes a light preview copy. The export still uses the original file.
+
+**Where are the settings and the log?** Settings: `%LOCALAPPDATA%\ShortMaker\settings.json`. Log: `%TEMP%\ShortMaker.log`.
+
+## Build from source
+
+### On Windows
+
+1. Install [Rust](https://rustup.rs) (default MSVC toolchain).
+2. `cargo build --release` gives `target\release\shortmaker.exe` (the MSVC build does not need `WebView2Loader.dll`).
+3. Download a Windows ffmpeg build (for example `ffmpeg-master-latest-win64-gpl-shared.zip` from BtbN/FFmpeg-Builds) and copy `ffmpeg.exe`, `ffprobe.exe` and the `.dll` files from `bin\` into an `ffmpeg\` folder next to the exe.
+4. Download [`yt-dlp.exe`](https://github.com/yt-dlp/yt-dlp/releases/latest) into a `yt-dlp\` folder next to the exe.
+
+### Cross-compile from Linux
 
 ```bash
 sudo apt install gcc-mingw-w64-x86-64 zip unzip
 rustup target add x86_64-pc-windows-gnu
-./scripts/package.sh        # tải ffmpeg, yt-dlp và ra dist/ShortMaker-<version>-windows-x64.zip
+./scripts/package.sh   # downloads ffmpeg and yt-dlp, writes dist/ShortMaker-<version>-windows-x64.zip
 ```
 
-Bản build MinGW cần `WebView2Loader.dll` nằm cạnh exe; script đã tự chép vào.
+The MinGW build needs `WebView2Loader.dll` next to the exe; the script copies it.
 
-## Giấy phép
+### Project layout
 
-Mã nguồn ShortMaker theo giấy phép **MIT**, xem [LICENSE](LICENSE).
+```
+src/
+  main.rs     startup, finds ffmpeg, starts the local server and the window
+  server.rs   HTTP server on 127.0.0.1 only, with a secret token per run
+  media.rs    ffprobe/ffmpeg: video info, keyframes, thumbnails, waveform, export
+  ytdl.rs     audio download and update with yt-dlp
+  ui.rs       WebView2 window (wry + tao), file dialogs (rfd), drag and drop
+  util.rs     shared helpers, settings, folders
+web/          interface (plain HTML/CSS/JS, embedded in the exe)
+scripts/      packaging, icon
+```
 
-Lưu ý khi phát hành bản zip có kèm ffmpeg: bản build `gpl` của BtbN theo giấy phép **GPL v3**. Vì ShortMaker chỉ gọi ffmpeg như một chương trình riêng, mã của ShortMaker có thể dùng giấy phép khác, nhưng bản zip phải kèm giấy phép GPL của ffmpeg và chỉ rõ nơi lấy mã nguồn ffmpeg (đã có trong [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) và `ffmpeg/LICENSE.txt`). Nếu muốn tránh GPL, dùng bản `lgpl` của ffmpeg; khi đó chế độ CPU dự phòng (x264/x265) sẽ không có, chỉ còn NVENC.
+ffmpeg and yt-dlp are not stored in this repository. At runtime ShortMaker looks for `ffmpeg.exe`, `ffprobe.exe` and `yt-dlp.exe` next to the exe, in `ffmpeg\`, `ffmpeg\bin\`, `yt-dlp\`, `bin\`, then in `PATH`.
 
-yt-dlp theo giấy phép Unlicense nên kèm vào bản zip không ràng buộc gì thêm; bản `yt-dlp.exe` gói kèm Python và vài thư viện có giấy phép riêng (xem `yt-dlp/LICENSE.txt`).
+## License
 
-Việc tải nhạc từ YouTube phải theo điều khoản của YouTube và quyền của chủ bài hát. Cắt dưới 1 phút không giúp tránh Content ID.
+ShortMaker's source code is released under the [MIT License](LICENSE).
+
+The release zip also contains third-party programs, run as separate processes:
+
+- **FFmpeg** (BtbN `gpl` build), licensed under **GPL v3**. Its licence is in `ffmpeg/LICENSE.txt` and the source location is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- **yt-dlp**, released under the **Unlicense**. The bundled `yt-dlp.exe` includes Python and libraries under their own licences (see `yt-dlp/LICENSE.txt`).
+
+Downloading music from YouTube must follow YouTube's terms and the rights of the music's owners.
