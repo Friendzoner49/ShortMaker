@@ -32,6 +32,7 @@
 ## Fonctionnalités
 
 - **Couper la vidéo** en faisant glisser deux poignées sur la bande d'images. Durée maximale par défaut : **59,999 s** ; après l'export, ShortMaker mesure le fichier réel et recoupe si besoin, le résultat fait donc toujours moins de 60 s.
+- **Assembler jusqu'à 3 vidéos** : maintenez Ctrl dans la boîte de dialogue pour choisir plusieurs clips, coupez chacun, changez leur ordre, et ShortMaker les assemble en un seul Short sous la limite.
 - **Choisir le passage musical** sur la forme d'onde, comme dans l'éditeur musical d'Instagram. Zoomez pour un placement précis et cliquez n'importe où sur l'onde pour écouter à partir de ce point.
 - **Télécharger la musique depuis un lien** avec [yt-dlp](https://github.com/yt-dlp/yt-dlp) intégré : meilleur flux audio disponible, extrait sans réencodage.
 - **Deux modes d'export** : copie du flux sans perte (en quelques secondes) ou réencodage précis à l'image près avec NVIDIA NVENC, avec repli sur le processeur.
@@ -56,6 +57,8 @@
 ### 1. Choisir la vidéo et la musique
 
 Double-cliquez sur le cadre vidéo à gauche pour choisir une vidéo verticale, puis double-cliquez sur la forme d'onde pour choisir un morceau (mp3, m4a, wav, flac, opus, webm…). Vous pouvez aussi glisser les fichiers depuis l'Explorateur, ou coller un lien YouTube et cliquer sur **Tải nhạc** (télécharger la musique).
+
+Pour assembler des clips, maintenez Ctrl et choisissez jusqu'à 3 vidéos à la fois ; elles apparaissent en onglets au-dessus de la bande d'images (clic sur un onglet pour couper ce clip, ‹ › pour changer l'ordre, ✕ pour retirer, **+ Thêm video** pour en ajouter). La limite porte sur la durée totale. Les clips de même taille et format sont assemblés sans réencodage ; sinon ShortMaker les réencode à la plus grande taille, avec des bandes noires si le format diffère.
 
 <img src="docs/demo/pick-files.gif" width="820" alt="Choix d'une vidéo et d'un morceau par double-clic">
 

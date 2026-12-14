@@ -7,6 +7,8 @@ const MIN_LEN = 0.5;
 const WAVE_EMPTY = "Nhấn đúp để chọn bài nhạc (mp3, m4a, wav, flac, opus…), kéo thả tệp, hoặc dán link ở trên";
 // Sát 1 phút nhưng luôn dưới 60,000 giây; khi xuất app còn đo lại tệp thật và cắt bớt nếu cần.
 const MAX_LIMIT = 59.999;
+// Số video tối đa cắt ghép trong một lần xuất.
+const MAX_CLIPS = 3;
 const VIDEO_EXT = ["mp4", "mov", "m4v", "mkv", "avi", "3gp", "mts", "m2ts", "ts", "wmv", "flv"];
 const AUDIO_EXT = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "oga", "wma", "aiff", "aif", "alac", "mka", "amr", "ac3", "webm"];
 
@@ -17,6 +19,8 @@ const S = {
   vStart: 0, vEnd: 0, mStart: 0, maxDur: MAX_LIMIT,
   mode: "copy", playing: false, playPos: 0,
   vProxy: false, aProxy: false, exporting: false,
+  // Các đoạn video sẽ ghép theo thứ tự. S.v, S.vStart, S.vEnd, S.kfs… là của đoạn đang chỉnh (S.ci).
+  clips: [], ci: 0, switching: false, loadSeek: null,
 };
 
 const video = $("video");
@@ -56,7 +60,41 @@ function overlay(text, soft) {
   if (text) { $("overlayText").textContent = text; $("overlay").classList.remove("hidden"); }
   else $("overlay").classList.add("hidden");
 }
-const selLen = () => (S.v ? S.vEnd - S.vStart : S.maxDur);
+// ---------- các đoạn video ----------
+// Lưu đoạn đang chỉnh vào danh sách.
+function saveActive() {
+  const c = S.clips[S.ci];
+  if (c && S.v) Object.assign(c, { v: S.v, kfs: S.kfs, kfReady: S.kfReady, vStart: S.vStart, vEnd: S.vEnd, vProxy: S.vProxy });
+}
+const lenOf = (i) => (i === S.ci ? S.vEnd - S.vStart : S.clips[i].vEnd - S.clips[i].vStart);
+const lens = () => S.clips.map((_, i) => lenOf(i));
+// Tổng độ dài video xuất ra (mọi đoạn cộng lại).
+const selLen = () => (S.v ? lens().reduce((a, b) => a + b, 0) : S.maxDur);
+// Đoạn thứ i bắt đầu ở giây thứ mấy của video xuất.
+const clipOff = (i = S.ci) => lens().slice(0, i).reduce((a, b) => a + b, 0);
+// Độ dài tối đa của đoạn đang chỉnh để tổng không vượt giới hạn.
+const cap = () => Math.max(MIN_LEN, S.maxDur - (selLen() - (S.vEnd - S.vStart)));
+// Tổng vượt giới hạn thì rút ngắn từ đoạn cuối trở về trước.
+function enforceCap() {
+  if (!S.v) return;
+  saveActive();
+  let over = selLen() - S.maxDur;
+  for (let i = S.clips.length - 1; i >= 0 && over > 1e-6; i--) {
+    const c = S.clips[i];
+    const cut = Math.min(over, Math.max(0, c.vEnd - c.vStart - MIN_LEN));
+    c.vEnd -= cut;
+    over -= cut;
+  }
+  const c = S.clips[S.ci];
+  S.vStart = c.vStart; S.vEnd = c.vEnd;
+}
+// Các video ghép thẳng được (không nén lại) khi cùng codec, kích thước, kiểu điểm ảnh và hướng xoay.
+function copyOk() {
+  saveActive();
+  const vs = S.clips.map((c) => c.v);
+  return vs.every((v) => v.codec === vs[0].codec && v.width === vs[0].width && v.height === vs[0].height &&
+    v.pixFmt === vs[0].pixFmt && v.rotation === vs[0].rotation);
+}
 
 // ---------- khởi động ----------
 async function init() {
@@ -86,7 +124,28 @@ async function pick(kind) {
   try { return (await api("/api/pick", { kind })).path; }
   catch (e) { toast(e.message); return ""; }
 }
-async function chooseVideo() { pause(); const p = await pick("video"); if (p) loadVideo(p); }
+// Chọn 1 đến 3 video (giữ Ctrl để chọn nhiều). add: thêm vào sau các đoạn đang có.
+async function chooseVideos(add) {
+  pause();
+  const room = add ? MAX_CLIPS - S.clips.length : MAX_CLIPS;
+  if (room <= 0) return toast(`Đã đủ ${MAX_CLIPS} video.`);
+  let paths;
+  if (!S.env.dialogs) {
+    const p = prompt(`Đường dẫn video (tối đa ${room}, cách nhau bởi dấu |):`);
+    paths = (p || "").split("|").map((x) => x.trim()).filter(Boolean);
+  } else {
+    try { paths = (await api("/api/pick", { kind: "videos" })).paths || []; }
+    catch (e) { return toast(e.message); }
+  }
+  if (!paths.length) return;
+  // Xếp theo tên tệp (VID_001, VID_002…); đổi thứ tự bằng nút mũi tên trên từng đoạn.
+  paths.sort((a, b) => a.split(/[\\/]/).pop().localeCompare(b.split(/[\\/]/).pop(), "vi", { numeric: true, sensitivity: "base" }));
+  if (paths.length > room) {
+    toast(`Chỉ ghép được tối đa ${MAX_CLIPS} video, đã lấy ${room} video đầu theo tên.`);
+    paths = paths.slice(0, room);
+  }
+  loadVideos(paths, add);
+}
 async function chooseAudio() { pause(); const p = await pick("audio"); if (p) loadAudio(p); }
 // Nhấn đúp vào khung hình để chọn video, vào dải nhạc để chọn nhạc.
 // Mở hộp chọn ngay ở lần nhấn chuột thứ hai (như Explorer), không đợi nhả chuột.
@@ -96,7 +155,7 @@ function pickVideoNow(e) {
   clearTimeout(clickTimer);
   if (performance.now() - lastPickAt < 600) return;
   lastPickAt = performance.now();
-  chooseVideo();
+  chooseVideos(false);
 }
 $("phone").addEventListener("mousedown", (e) => { if (e.button === 0 && e.detail === 2) pickVideoNow(e); });
 $("phone").addEventListener("dblclick", pickVideoNow);
@@ -113,7 +172,8 @@ window.onNativeDrop = (paths) => {
   if (vids.length === 1 && !auds.length && S.v && !S.a && paths.length === 1 && extOf(vids[0]) === "mp4") {
     auds = vids; vids = [];
   }
-  if (vids[0]) loadVideo(vids[0]);
+  if (vids.length > MAX_CLIPS) toast(`Chỉ ghép được tối đa ${MAX_CLIPS} video, đã lấy ${MAX_CLIPS} video đầu.`);
+  if (vids.length) loadVideos(vids.slice(0, MAX_CLIPS), false);
   if (auds[0]) loadAudio(auds[0]);
   if (!vids.length && !auds.length && others.length) toast("Không nhận ra loại tệp này. Hãy nhấn đúp vào khung hình hoặc dải nhạc để chọn tệp.");
 };
@@ -127,28 +187,172 @@ window.addEventListener("dragstart", (e) => {
 ["dragover", "drop"].forEach((ev) => window.addEventListener(ev, (e) => e.preventDefault()));
 
 // ---------- video ----------
-let vGen = 0;
-async function loadVideo(path) {
+let vGen = 0, openGen = 0;
+// Mở các video đã chọn. add = false: thay toàn bộ các đoạn cũ.
+async function loadVideos(paths, add) {
   pause();
-  overlay("Đang đọc video…");
-  try {
-    const info = await api("/api/open-video", { path });
-    S.v = info; S.kfs = []; S.kfReady = false; S.vProxy = false;
-    S.vStart = 0; S.vEnd = Math.min(info.duration, S.maxDur); S.playPos = 0;
-    $("emptyVideo").classList.add("hidden");
-    $("trim").classList.remove("disabled");
-    $("inStart").disabled = $("inEnd").disabled = false;
-    renderVideoInfo();
-    // Hiện ngay khung hình đầu (ảnh nhỏ do ffmpeg cắt) trong lúc trình xem mở tệp.
-    video.poster = `/api/thumb?t=${TOKEN}&id=${info.id}&h=720&at=0`;
-    setVideoSrc(false);
-    buildThumbs();
+  const gen = ++openGen;
+  const infos = [];
+  for (let i = 0; i < paths.length; i++) {
+    overlay(paths.length > 1 ? `Đang đọc video ${i + 1}/${paths.length}…` : "Đang đọc video…");
+    try { infos.push(await api("/api/open-video", { path: paths[i] })); }
+    catch (e) { toast(e.message, 7000); }
+    if (gen !== openGen) return;
+  }
+  if (!infos.length) { overlay(null); if (!S.v) return; return selectClip(S.ci); }
+  saveActive();
+  if (!add) {
+    for (const c of S.clips) api("/api/close-video", { id: c.v.id }).catch(() => {});
+    S.clips = [];
+  }
+  const first = S.clips.length;
+  for (const info of infos) {
+    S.clips.push({ v: info, kfs: [], kfReady: false, vStart: 0, vEnd: info.duration, vProxy: false });
     pollKeyframes(info.id);
-    fitMusic();
-    render();
-  } catch (e) {
-    overlay(null);
-    toast(e.message, 7000);
+  }
+  // Mới chọn nhiều video: lấy trọn từng video rồi cắt bớt từ cuối cho vừa giới hạn.
+  S.ci = first;
+  const c = S.clips[first];
+  S.v = c.v; S.vStart = c.vStart; S.vEnd = c.vEnd; S.kfs = []; S.kfReady = false; S.vProxy = false;
+  enforceCap();
+  S.playPos = clipOff();
+  selectClip(first);
+}
+
+// Chuyển sang chỉnh đoạn thứ i (off: vị trí trong đoạn, tính từ điểm đầu đoạn).
+function selectClip(i, off) {
+  if (!S.clips.length) return clearVideo();
+  saveActive();
+  S.ci = clamp(i, 0, S.clips.length - 1);
+  const c = S.clips[S.ci];
+  const same = S.v && S.v.id === c.v.id && video.src;
+  Object.assign(S, { v: c.v, kfs: c.kfs, kfReady: c.kfReady, vStart: c.vStart, vEnd: c.vEnd, vProxy: c.vProxy });
+  $("emptyVideo").classList.add("hidden");
+  $("trim").classList.remove("disabled");
+  $("inStart").disabled = $("inEnd").disabled = false;
+  renderVideoInfo();
+  if (same) {
+    if (off !== undefined) previewAt(S.vStart + off);
+  } else {
+    S.loadSeek = off !== undefined ? S.vStart + off : null;
+    S.switching = true;
+    // Hiện ngay khung hình đầu (ảnh nhỏ do ffmpeg cắt) trong lúc trình xem mở tệp.
+    video.poster = `/api/thumb?t=${TOKEN}&id=${c.v.id}&h=720&at=${(off !== undefined ? S.vStart + off : S.vStart).toFixed(3)}`;
+    setVideoSrc(c.vProxy);
+    buildThumbs();
+    drawKeyframes();
+  }
+  checkMode();
+  fitMusic();
+  render(true);
+}
+
+// Không còn video nào (đã xoá hết các đoạn): đưa khung video về trống, giữ nhạc.
+function clearVideo() {
+  vGen++;
+  S.clips = []; S.ci = 0; S.switching = false;
+  Object.assign(S, { v: null, kfs: [], kfReady: false, vStart: 0, vEnd: 0, vProxy: false, playPos: 0 });
+  video.removeAttribute("src"); video.removeAttribute("poster"); video.load();
+  overlay(null);
+  $("emptyVideo").classList.remove("hidden");
+  $("trim").classList.add("disabled");
+  $("inStart").disabled = $("inEnd").disabled = true;
+  $("inStart").value = $("inEnd").value = "";
+  $("videoName").textContent = "Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn (tối đa 3 video)";
+  $("videoName").title = "";
+  $("videoChips").innerHTML = "";
+  stopThumbs();
+  $("kfTicks").innerHTML = "";
+  $("durBadge").classList.add("hidden");
+  $("bigPlay").classList.add("hidden");
+  checkMode();
+  render(true);
+}
+
+function removeClip(i) {
+  pause();
+  saveActive();
+  const [c] = S.clips.splice(i, 1);
+  api("/api/close-video", { id: c.v.id }).catch(() => {});
+  if (!S.clips.length) return clearVideo();
+  const keep = i === S.ci ? Math.min(i, S.clips.length - 1) : S.ci > i ? S.ci - 1 : S.ci;
+  if (i === S.ci) S.v = null; // đoạn đang xem đã bị xoá, phải mở đoạn khác
+  S.ci = keep;
+  if (S.v) { selectClip(keep); return; }
+  const n = S.clips[keep];
+  Object.assign(S, { v: n.v, kfs: n.kfs, kfReady: n.kfReady, vStart: n.vStart, vEnd: n.vEnd, vProxy: n.vProxy });
+  video.removeAttribute("src");
+  selectClip(keep);
+}
+
+function moveClip(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= S.clips.length) return;
+  pause();
+  saveActive();
+  [S.clips[i], S.clips[j]] = [S.clips[j], S.clips[i]];
+  if (S.ci === i) S.ci = j; else if (S.ci === j) S.ci = i;
+  render(true);
+}
+
+// Thanh các đoạn: bấm để chỉnh đoạn đó, mũi tên để đổi thứ tự, ✕ để bỏ.
+function renderClips() {
+  const box = $("clips");
+  const n = S.clips.length;
+  box.classList.toggle("hidden", n === 0);
+  if (!n) { box.innerHTML = ""; return; }
+  const L = lens();
+  let h = "";
+  S.clips.forEach((c, i) => {
+    const act = i === S.ci;
+    h += `<div class="clip${act ? " active" : ""}" data-i="${i}" title="${act ? "" : "Bấm để chỉnh đoạn này"}">` +
+      `<span class="no">${i + 1}</span><span class="cname"></span><span class="clen mono">${fmt(L[i])}</span>`;
+    if (n > 1) h += `<button class="cbtn" data-act="left" title="Đưa lên trước"${i === 0 ? " disabled" : ""}>‹</button>` +
+      `<button class="cbtn" data-act="right" title="Đưa ra sau"${i === n - 1 ? " disabled" : ""}>›</button>`;
+    h += `<button class="cbtn" data-act="del" title="Bỏ video này">✕</button></div>`;
+  });
+  if (n < MAX_CLIPS) h += `<button class="clip add" data-act="add" title="Thêm video để ghép tiếp vào sau">+ Thêm video</button>`;
+  h += `<span class="ctotal">${n > 1 ? "Tổng" : "Độ dài"} <b class="mono">${num(selLen(), 3)}</b> / ${num(S.maxDur, 3)} giây</span>`;
+  box.innerHTML = h;
+  box.querySelectorAll(".clip[data-i] .cname").forEach((el, i) => { el.textContent = S.clips[i].v.name; el.title = S.clips[i].v.path; });
+}
+$("clips").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  const tab = e.target.closest(".clip[data-i]");
+  if (btn && btn.dataset.act === "add") return chooseVideos(true);
+  if (!tab) return;
+  const i = +tab.dataset.i;
+  if (btn) {
+    if (btn.dataset.act === "del") return removeClip(i);
+    if (btn.dataset.act === "left") return moveClip(i, -1);
+    if (btn.dataset.act === "right") return moveClip(i, 1);
+    return;
+  }
+  if (i !== S.ci) { pause(); selectClip(i); S.playPos = clipOff(); render(); }
+});
+// Nhấn đúp vào thanh các đoạn không mở hộp chọn tệp.
+$("clips").addEventListener("dblclick", (e) => e.stopPropagation());
+
+// Nhiều video khác thông số thì không ghép thẳng được: chỉ còn cách nén lại.
+function checkMode() {
+  const ok = S.clips.length < 2 || copyOk();
+  const r = document.querySelector('input[name="mode"][value="copy"]');
+  r.disabled = !ok;
+  r.closest(".mode").classList.toggle("off", !ok);
+  if (!ok && S.mode === "copy") {
+    S.mode = "precise";
+    S.forcedPrecise = true; // tự chuyển, sẽ trả lại khi các video lại ghép thẳng được
+    document.querySelector('input[name="mode"][value="precise"]').checked = true;
+  } else if (ok && S.forcedPrecise) {
+    S.forcedPrecise = false;
+    S.mode = "copy";
+    r.checked = true;
+    if (S.v) {
+      saveActive();
+      for (const c of S.clips) if (c.kfReady) c.vStart = snapK(c.kfs, c.vStart);
+      S.vStart = S.clips[S.ci].vStart;
+      setStart(S.vStart);
+    }
   }
 }
 
@@ -175,7 +379,13 @@ function setVideoSrc(proxy) {
     if (!video.videoWidth) return fail();
     ok = true;
     overlay(null);
-    video.currentTime = S.vStart;
+    S.switching = false;
+    let t = S.loadSeek !== null ? S.loadSeek : S.vStart;
+    S.loadSeek = null;
+    // Đang phát qua đoạn sau: bắt kịp chỗ nhạc đang chạy.
+    if (S.playing && S.a) t = S.vStart + clamp(audio.currentTime - S.mStart - clipOff(), 0, S.vEnd - S.vStart - 0.05);
+    video.currentTime = t;
+    if (S.playing) video.play().catch(() => {});
   };
   video.onloadedmetadata = () => { if (gen === vGen && !video.videoWidth) fail(); };
   video.onerror = fail;
@@ -191,7 +401,9 @@ async function makeVideoProxy() {
   const id = S.v.id;
   overlay("Đang tạo bản xem trước cho video HEVC… File xuất ra vẫn dùng video gốc.", true);
   try {
-    await api("/api/proxy?kind=video", {});
+    await api(`/api/proxy?kind=video&id=${id}`, {});
+    const c = S.clips.find((x) => x.v.id === id);
+    if (c) c.vProxy = true;
     if (!S.v || S.v.id !== id) return;
     S.vProxy = true;
     setVideoSrc(true);
@@ -264,15 +476,20 @@ function stopThumbs() {
 
 async function pollKeyframes(id) {
   for (let i = 0; i < 600; i++) {
-    if (!S.v || S.v.id !== id) return;
+    const c = S.clips.find((x) => x.v.id === id);
+    if (!c) return;
     try {
-      const r = await api("/api/keyframes");
+      const r = await api(`/api/keyframes?id=${id}`);
       if (r.ready) {
-        if (!S.v || S.v.id !== id) return;
-        S.kfs = r.keyframes || [];
-        S.kfReady = true;
-        drawKeyframes();
-        if (S.mode === "copy") setStart(S.vStart);
+        const k = r.keyframes || [];
+        c.kfs = k; c.kfReady = true;
+        if (S.mode === "copy") c.vStart = snapK(k, c.vStart);
+        if (S.v && S.v.id === id) {
+          S.kfs = k; S.kfReady = true;
+          drawKeyframes();
+          if (S.mode === "copy") setStart(S.vStart);
+        }
+        fitMusic();
         render();
         return;
       }
@@ -291,8 +508,11 @@ function drawKeyframes() {
 
 // Khớp vào keyframe gần nhất (chỉ ở chế độ giữ nguyên gốc).
 function snap(t) {
-  if (S.mode !== "copy" || !S.kfReady || !S.kfs.length) return t;
-  const k = S.kfs;
+  if (S.mode !== "copy" || !S.kfReady) return t;
+  return snapK(S.kfs, t);
+}
+function snapK(k, t) {
+  if (!k.length) return t;
   let lo = 0, hi = k.length - 1;
   while (lo < hi) { const m = (lo + hi) >> 1; if (k[m] < t) lo = m + 1; else hi = m; }
   let best = k[lo];
@@ -303,12 +523,12 @@ function snap(t) {
 function setStart(t) {
   const d = S.v.duration;
   S.vStart = snap(clamp(t, 0, Math.max(0, d - MIN_LEN)));
-  if (S.vEnd - S.vStart > S.maxDur) S.vEnd = S.vStart + S.maxDur;
+  if (S.vEnd - S.vStart > cap()) S.vEnd = S.vStart + cap();
   if (S.vEnd < S.vStart + MIN_LEN) S.vEnd = Math.min(d, S.vStart + MIN_LEN);
 }
 function setEnd(t) {
   const d = S.v.duration;
-  S.vEnd = clamp(t, S.vStart + MIN_LEN, Math.min(d, S.vStart + S.maxDur));
+  S.vEnd = clamp(t, S.vStart + MIN_LEN, Math.min(d, S.vStart + cap()));
 }
 function moveSel(s, len) {
   const d = S.v.duration;
@@ -389,7 +609,7 @@ $("inMax").addEventListener("change", () => {
   if (!isFinite(v)) v = MAX_LIMIT;
   S.maxDur = clamp(Math.floor(v * 1000) / 1000, 1, MAX_LIMIT);
   api("/api/settings", { maxDur: S.maxDur }).catch(() => {});
-  if (S.v && S.vEnd - S.vStart > S.maxDur) S.vEnd = S.vStart + S.maxDur;
+  enforceCap();
   fitMusic();
   render(true);
 });
@@ -555,6 +775,19 @@ function drawWave() {
     roundRect(x0, 14 * dpr, 6 * dpr, H - 26 * dpr, 3 * dpr);
     cx.fill();
   }
+  // Chỗ nối giữa các đoạn video trong khung nhạc (để căn nhịp nhạc với lúc chuyển cảnh).
+  if (S.v && S.clips.length > 1 && mLen() > 0) {
+    let acc = 0;
+    cx.font = `600 ${10 * dpr}px Segoe UI, sans-serif`;
+    lens().slice(0, -1).forEach((L, i) => {
+      acc += L;
+      if (acc >= mLen()) return;
+      const x = Math.round(x0 + (acc / mLen()) * ww);
+      cx.fillStyle = "rgba(255,216,77,0.9)";
+      cx.fillRect(x - Math.max(1, dpr) / 2, 14 * dpr, Math.max(1, dpr), H - 26 * dpr);
+      cx.fillText(String(i + 2), x + 3 * dpr, H - 24 * dpr);
+    });
+  }
   if (playedX >= 0) {
     cx.fillStyle = "#fff";
     cx.fillRect(Math.round(playedX), 14 * dpr, Math.max(1, dpr), H - 26 * dpr);
@@ -680,9 +913,21 @@ const endM = (e) => {
 function playFrom(off) {
   if (!S.a) return;
   off = clamp(off, 0, Math.max(0, mLen() - 0.05));
-  if (S.v) video.currentTime = S.vStart + off;
   audio.currentTime = S.mStart + off;
   S.playPos = off;
+  if (S.v) {
+    // Tìm đoạn video chứa vị trí này.
+    const L = lens();
+    let i = 0, acc = 0;
+    while (i < L.length - 1 && off >= acc + L[i]) acc += L[i++];
+    if (i !== S.ci) {
+      S.playing = true;
+      selectClip(i, off - acc);
+      startPlaying();
+      return;
+    }
+    video.currentTime = S.vStart + (off - acc);
+  }
   play(false);
 }
 window.addEventListener("pointerup", endM);
@@ -709,21 +954,32 @@ $("vol").addEventListener("input", () => {
 });
 
 // ---------- phát thử ----------
-function play(restart) {
-  if (!S.v && !S.a) return;
+function startPlaying() {
   S.playing = true;
   document.body.classList.add("playing");
   $("bigPlay").classList.add("hidden");
-  if (S.v) {
+  if (S.a) audio.play().catch(() => {});
+  if (S.v && !S.switching) video.play().catch(() => {});
+  requestAnimationFrame(tick);
+}
+function play(restart) {
+  if (!S.v && !S.a) return;
+  // Nghe lại từ đầu khi đang ở đoạn sau: quay về đoạn 1.
+  if (S.v && S.clips.length > 1 && (restart || (S.ci === S.clips.length - 1 && video.currentTime >= S.vEnd - 0.05)) && S.ci !== 0) {
+    if (S.a) audio.currentTime = S.mStart;
+    S.playing = true;
+    selectClip(0, 0);
+    return startPlaying();
+  }
+  S.playing = true;
+  if (S.v && !S.switching) {
     if (restart || video.currentTime < S.vStart - 0.05 || video.currentTime >= S.vEnd - 0.05) video.currentTime = S.vStart;
-    video.play().catch(() => {});
   }
   if (S.a) {
-    const off = restart ? 0 : S.v ? Math.max(0, video.currentTime - S.vStart) : clamp(S.playPos, 0, Math.max(0, mLen() - 0.05));
+    const off = restart ? 0 : S.v ? clipOff() + (S.switching ? 0 : Math.max(0, video.currentTime - S.vStart)) : clamp(S.playPos, 0, Math.max(0, mLen() - 0.05));
     audio.currentTime = S.mStart + off;
-    audio.play().catch(() => {});
   }
-  requestAnimationFrame(tick);
+  startPlaying();
 }
 function pause() {
   const was = S.playing;
@@ -733,7 +989,7 @@ function pause() {
   audio.pause();
   // Giữ con trỏ đúng chỗ vừa dừng; phát tiếp sẽ chạy từ đây.
   if (was) {
-    if (S.v) S.playPos = clamp(video.currentTime - S.vStart, 0, selLen());
+    if (S.v) S.playPos = clamp(clipOff() + (S.switching ? 0 : video.currentTime - S.vStart), 0, selLen());
     else if (S.a) S.playPos = clamp(audio.currentTime - S.mStart, 0, selLen());
   }
   if (S.v) $("bigPlay").classList.remove("hidden");
@@ -751,7 +1007,7 @@ video.addEventListener("click", () => {
 });
 // ---------- phím tắt (người dùng tự đặt, lưu vào thiết lập) ----------
 const ACTIONS = [
-  { id: "openVideo", label: "Chọn video", def: "Ctrl+KeyO", run: () => chooseVideo() },
+  { id: "openVideo", label: "Chọn video (tối đa 3 video)", def: "Ctrl+KeyO", run: () => chooseVideos(false) },
   { id: "openAudio", label: "Chọn nhạc", def: "Ctrl+KeyM", run: () => chooseAudio() },
   { id: "newVideo", label: "Làm video khác (bắt đầu lại)", def: "F2", run: () => newVideo() },
   { id: "play", label: "Phát / dừng", def: "Space", run: () => toggle() },
@@ -911,18 +1167,28 @@ document.addEventListener("keydown", (e) => {
 function tick() {
   if (!S.playing) return;
   const len = selLen();
-  if (S.v) {
+  if (S.v && S.switching) {
+    // Đang mở đoạn tiếp theo: nhạc vẫn chạy, con trỏ đi theo nhạc.
+    if (S.a) S.playPos = clamp(audio.currentTime - S.mStart, 0, len);
+  } else if (S.v) {
     const t = video.currentTime;
     if (t >= S.vEnd - 0.02 || video.ended) {
-      video.currentTime = S.vStart;
-      if (video.paused) video.play().catch(() => {});
-      if (S.a) { audio.currentTime = S.mStart; if (audio.paused) audio.play().catch(() => {}); }
+      if (S.ci < S.clips.length - 1) {
+        selectClip(S.ci + 1, 0); // sang đoạn sau, nhạc chạy tiếp
+      } else if (S.clips.length > 1) {
+        if (S.a) audio.currentTime = S.mStart;
+        selectClip(0, 0);
+      } else {
+        video.currentTime = S.vStart;
+        if (video.paused) video.play().catch(() => {});
+        if (S.a) { audio.currentTime = S.mStart; if (audio.paused) audio.play().catch(() => {}); }
+      }
     } else if (S.a && !video.seeking && !video.paused) {
-      const exp = S.mStart + (t - S.vStart);
+      const exp = S.mStart + clipOff() + (t - S.vStart);
       if (exp < S.aDur - 0.05 && Math.abs(audio.currentTime - exp) > 0.12) audio.currentTime = exp;
       if (audio.paused && exp < S.aDur - 0.05) audio.play().catch(() => {});
     }
-    S.playPos = clamp(t - S.vStart, 0, len);
+    if (!S.switching) S.playPos = clamp(clipOff() + t - S.vStart, 0, len);
   } else if (S.a) {
     const t = audio.currentTime;
     if (t >= S.mStart + len || audio.ended) { audio.currentTime = S.mStart; if (audio.paused) audio.play().catch(() => {}); }
@@ -958,7 +1224,7 @@ function render(forceInputs) {
     if (forceInputs || active !== $("inStart")) $("inStart").value = S.vStart.toFixed(3);
     if (forceInputs || active !== $("inEnd")) $("inEnd").value = S.vEnd.toFixed(3);
     $("inStart").max = $("inEnd").max = d.toFixed(3);
-    $("durBadge").textContent = Math.floor(S.vEnd - S.vStart + 1e-6);
+    $("durBadge").textContent = Math.floor(selLen() + 1e-6);
     $("durBadge").classList.remove("hidden");
     if (!S.playing) $("bigPlay").classList.remove("hidden");
   } else {
@@ -966,7 +1232,8 @@ function render(forceInputs) {
     $("shadeL").style.width = $("shadeR").style.width = "0";
   }
   const len = selLen();
-  $("lenLabel").textContent = v ? `${num(len, 3)} giây` : "–";
+  $("lenLabel").textContent = v ? `${num(S.vEnd - S.vStart, 3)} giây` : "–";
+  renderClips();
   $("inMax").value = String(S.maxDur);
   if (S.a && S.aDur) {
     const end = Math.min(S.aDur, S.mStart + len);
@@ -975,7 +1242,9 @@ function render(forceInputs) {
 
   // gợi ý
   let hint = "";
-  if (v && S.mode === "copy") {
+  if (S.clips.length > 1 && !copyOk()) {
+    hint = "Các video khác kích thước hoặc định dạng nên sẽ được nén lại khi ghép (video khác tỉ lệ có thêm viền đen). Tệp xuất lấy kích thước lớn nhất trong các video.";
+  } else if (v && S.mode === "copy") {
     if (!S.kfReady) hint = "Đang đọc vị trí khung hình chính để cắt không cần nén lại…";
     else if (S.kfs.length > 1) {
       const gap = (S.kfs[S.kfs.length - 1] - S.kfs[0]) / (S.kfs.length - 1);
@@ -985,9 +1254,10 @@ function render(forceInputs) {
   if (S.a && S.aDur && v && S.aDur < len) hint += (hint ? " " : "") + `Bài nhạc chỉ dài ${num(S.aDur, 1)} giây, phần còn lại sẽ im lặng.`;
   $("kfHint").textContent = hint;
 
-  const ready = v && S.a && S.env.ffmpeg && !S.exporting && (S.mode !== "copy" || S.kfReady);
+  const kfAll = S.clips.every((c, i) => (i === S.ci ? S.kfReady : c.kfReady));
+  const ready = v && S.a && S.env.ffmpeg && !S.exporting && (S.mode !== "copy" || kfAll);
   $("btnExport").disabled = !ready;
-  $("btnExport").textContent = S.exporting ? "Đang xuất…" : v && S.a && S.mode === "copy" && !S.kfReady ? "Đang chuẩn bị…" : "Xuất video";
+  $("btnExport").textContent = S.exporting ? "Đang xuất…" : v && S.a && S.mode === "copy" && !kfAll ? "Đang chuẩn bị…" : S.clips.length > 1 ? `Ghép ${S.clips.length} video và xuất` : "Xuất video";
   renderPlayhead();
   drawWave();
 }
@@ -995,7 +1265,13 @@ function render(forceInputs) {
 document.querySelectorAll('input[name="mode"]').forEach((r) =>
   r.addEventListener("change", () => {
     S.mode = document.querySelector('input[name="mode"]:checked').value;
-    if (S.v && S.mode === "copy") { setStart(S.vStart); previewAt(S.vStart); fitMusic(); }
+    S.forcedPrecise = false;
+    if (S.v && S.mode === "copy") {
+      saveActive();
+      for (const c of S.clips) if (c.kfReady) c.vStart = snapK(c.kfs, c.vStart);
+      S.vStart = S.clips[S.ci].vStart;
+      setStart(S.vStart); previewAt(S.vStart); fitMusic();
+    }
     render(true);
   })
 );
@@ -1006,7 +1282,7 @@ new ResizeObserver(() => drawWave()).observe(waveWrap);
 // ---------- xuất ----------
 $("btnExport").onclick = async () => {
   if (!S.v || !S.a) return;
-  let base = S.v.path.replace(/\.[^.\\/]+$/, "");
+  let base = S.clips[0].v.path.replace(/\.[^.\\/]+$/, "");
   if (WD.video) base = WD.video + "\\" + base.split(/[\\/]/).pop();
   let out;
   if (S.env.dialogs) {
@@ -1015,8 +1291,9 @@ $("btnExport").onclick = async () => {
   } else out = prompt("Lưu thành:", base + "_short.mp4");
   if (!out) return;
   pause();
+  saveActive();
   const body = {
-    vStart: S.vStart, vEnd: S.vEnd, mStart: S.mStart, mode: S.mode,
+    clips: S.clips.map((c) => ({ id: c.v.id, start: c.vStart, end: c.vEnd })), mStart: S.mStart, mode: S.mode,
     fadeIn: $("fadeIn").checked, fadeOut: $("fadeOut").checked,
     volume: +$("vol").value / 100, output: out, maxDur: S.maxDur,
   };
@@ -1185,7 +1462,9 @@ async function newVideo() {
   video.removeAttribute("src"); video.removeAttribute("poster"); video.load();
   audio.removeAttribute("src"); audio.load();
   api("/api/reset", {}).catch(() => {});
+  openGen++;
   Object.assign(S, {
+    clips: [], ci: 0, switching: false, loadSeek: null, forcedPrecise: false,
     v: null, a: null, peaks: null, aDur: 0, kfs: [], kfReady: false,
     vStart: 0, vEnd: 0, mStart: 0, playPos: 0, vProxy: false, aProxy: false, mode: "copy",
   });
@@ -1196,8 +1475,9 @@ async function newVideo() {
   $("trim").classList.add("disabled");
   $("inStart").disabled = $("inEnd").disabled = true;
   $("inStart").value = $("inEnd").value = "";
-  $("videoName").textContent = "Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn";
+  $("videoName").textContent = "Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn (tối đa 3 video)";
   $("videoName").title = "";
+  checkMode();
   $("audioName").textContent = "Chưa chọn nhạc, nhấn đúp vào khung dạng sóng để chọn";
   $("audioName").title = "";
   $("videoChips").innerHTML = "";

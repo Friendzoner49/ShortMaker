@@ -32,6 +32,7 @@
 ## Funzionalità
 
 - **Taglia il video** trascinando due maniglie sulla striscia dei fotogrammi. Durata massima predefinita: **59,999 s**; dopo l'esportazione ShortMaker misura il file reale e lo accorcia se serve, quindi il risultato è sempre sotto i 60 s.
+- **Unisci fino a 3 video**: tieni premuto Ctrl nella finestra di scelta per selezionare più clip, taglia ognuna, cambia l'ordine e ShortMaker le unisce in un solo Short entro il limite.
 - **Scegli il tratto musicale** sulla forma d'onda, come nell'editor musicale di Instagram. Ingrandisci per un posizionamento preciso e fai clic in un punto qualsiasi dell'onda per ascoltare da lì.
 - **Scarica musica da un link** con [yt-dlp](https://github.com/yt-dlp/yt-dlp) incluso: il miglior flusso audio disponibile, estratto senza ricodifica.
 - **Due modalità di esportazione**: copia del flusso senza perdita (in pochi secondi) oppure ricodifica precisa al fotogramma con NVIDIA NVENC, con ripiego sulla CPU.
@@ -56,6 +57,8 @@
 ### 1. Scegli il video e la musica
 
 Fai doppio clic sul riquadro video a sinistra per scegliere un video verticale, poi doppio clic sulla forma d'onda per scegliere un brano (mp3, m4a, wav, flac, opus, webm…). Puoi anche trascinare i file da Esplora file, oppure incollare un link YouTube e fare clic su **Tải nhạc** (scarica musica).
+
+Per unire le clip, tieni premuto Ctrl e scegli fino a 3 video insieme; compaiono come schede sopra la striscia dei fotogrammi (clic su una scheda per tagliare quella clip, ‹ › per cambiare l'ordine, ✕ per toglierla, **+ Thêm video** per aggiungerne una). Il limite vale per la durata totale. Le clip con stesse dimensioni e formato vengono unite senza ricodifica; altrimenti ShortMaker le ricodifica alla dimensione maggiore, con bande nere dove il formato è diverso.
 
 <img src="docs/demo/pick-files.gif" width="820" alt="Scelta di un video e di un brano con doppio clic">
 

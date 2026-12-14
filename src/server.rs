@@ -119,6 +119,13 @@ fn handle(mut req: Request) {
             let b = body_json(&mut req);
             let kind = b["kind"].as_str().unwrap_or("");
             let suggest = b["suggest"].as_str().unwrap_or("");
+            if kind == "videos" {
+                // Chọn nhiều video một lần để cắt ghép.
+                return match ui::pick_files() {
+                    Ok(p) => send_json(req, json!({ "paths": p })),
+                    Err(e) => send_err(req, &e),
+                };
+            }
             match ui::pick_file(kind, suggest) {
                 Ok(p) => send_json(req, json!({ "path": p })),
                 Err(e) => send_err(req, &e),
@@ -144,8 +151,16 @@ fn handle(mut req: Request) {
                 _ => send_err(req, "Thiếu đường dẫn bài nhạc"),
             }
         }
+        "/api/close-video" => {
+            let b = body_json(&mut req);
+            if let Some(id) = b["id"].as_u64() {
+                media::close_video(id);
+            }
+            send_json(req, json!({"ok": true}))
+        }
         "/api/keyframes" => {
-            let k = with_state(|st| st.keyframes.clone());
+            let id: u64 = q(&qs, "id").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let k = with_state(|st| st.keyframes.get(&id).cloned());
             send_json(req, json!({ "ready": k.is_some(), "keyframes": k.unwrap_or_default() }))
         }
         "/api/thumb" => {
@@ -167,11 +182,17 @@ fn handle(mut req: Request) {
                 Err(e) => send_err(req, &e),
             }
         }
-        "/api/proxy" => match media::make_proxy(q(&qs, "kind").unwrap_or("video")) {
+        "/api/proxy" => match media::make_proxy(
+            q(&qs, "kind").unwrap_or("video"),
+            q(&qs, "id").and_then(|v| v.parse().ok()).unwrap_or(0),
+        ) {
             Ok(()) => send_json(req, json!({"ok": true})),
             Err(e) => send_err(req, &e),
         },
-        "/media/video" | "/media/audio" => serve_media(req, &path, q(&qs, "proxy") == Some("1")),
+        "/media/video" | "/media/audio" => {
+            let id: u64 = q(&qs, "id").and_then(|v| v.parse().ok()).unwrap_or(0);
+            serve_media(req, &path, id, q(&qs, "proxy") == Some("1"))
+        }
         "/api/export" => {
             let b = body_json(&mut req);
             match serde_json::from_value::<media::ExportReq>(b) {
@@ -289,15 +310,15 @@ fn content_type(path: &str, audio: bool) -> &'static str {
 }
 
 /// Phục vụ tệp có hỗ trợ Range để trình xem tua được.
-fn serve_media(req: Request, path: &str, proxy: bool) {
+fn serve_media(req: Request, path: &str, id: u64, proxy: bool) {
     let audio = path == "/media/audio";
     let file_path = with_state(|st| {
         if audio {
             if proxy { st.a_proxy.clone().map(|p| p.to_string_lossy().to_string()) } else { st.audio.as_ref().map(|a| a.path.clone()) }
         } else if proxy {
-            st.v_proxy.clone().map(|p| p.to_string_lossy().to_string())
+            st.v_proxy.get(&id).map(|p| p.to_string_lossy().to_string())
         } else {
-            st.video.as_ref().map(|v| v.path.clone())
+            st.video(id).map(|v| v.path)
         }
     });
     let Some(fp) = file_path else { return text(req, 404, "text/plain", "not found") };

@@ -123,6 +123,23 @@ mod win {
         Ok(r.map(|p| p.to_string_lossy().to_string()).unwrap_or_default())
     }
 
+    /// Chọn một hoặc nhiều video (giữ Ctrl hoặc Shift khi bấm để chọn nhiều).
+    pub fn pick_files() -> Result<Vec<String>, String> {
+        let _g = DIALOG_LOCK.try_lock().map_err(|_| "Hộp thoại chọn tệp đang mở.".to_string())?;
+        let mut d = rfd::FileDialog::new();
+        let hwnd = HWND.load(Ordering::SeqCst);
+        if hwnd != 0 {
+            d = d.set_parent(&Parent(hwnd));
+        }
+        let r = d
+            .set_title("Chọn video dọc (tối đa 3 video, giữ Ctrl để chọn nhiều)")
+            .add_filter("Video", VIDEO_EXT)
+            .add_filter("Tất cả tệp", &["*"])
+            .pick_files()
+            .unwrap_or_default();
+        Ok(r.into_iter().map(|p| p.to_string_lossy().to_string()).collect())
+    }
+
     pub fn reveal(path: &str) {
         if path.is_empty() {
             return;
@@ -244,6 +261,10 @@ mod other {
     pub const DIALOGS: bool = false;
 
     pub fn pick_file(_kind: &str, _suggest: &str) -> Result<String, String> {
+        Err("Hộp thoại chọn tệp chỉ có trên Windows.".into())
+    }
+
+    pub fn pick_files() -> Result<Vec<String>, String> {
         Err("Hộp thoại chọn tệp chỉ có trên Windows.".into())
     }
 

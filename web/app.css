@@ -76,6 +76,27 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .card-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; min-width: 0; }
 .card-head h2 { margin: 0; font-size: 15px; white-space: nowrap; }
 .file { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.clips.hidden { display: none; }
+.clip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 6px; max-width: 260px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--text); cursor: pointer;
+  font: inherit; font-size: 13px; }
+.clip:hover { background: #2a2a35; }
+.clip.active { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel) inset; cursor: default; }
+.clip .no { width: 20px; height: 20px; border-radius: 50%; background: #3a3a48; display: inline-flex; align-items: center;
+  justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+.clip.active .no { background: var(--sel); color: #111; }
+.clip .cname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clip .clen { color: var(--muted); font-size: 12px; flex: none; }
+.cbtn { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 14px; line-height: 1; flex: none; padding: 0; }
+.cbtn:hover:not(:disabled) { background: #3a3a48; color: var(--text); }
+.cbtn:disabled { opacity: .3; cursor: default; }
+.clip.add { padding: 0 12px; color: var(--muted); border-style: dashed; cursor: pointer; }
+.clip.add:hover { color: var(--text); }
+.ctotal { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.ctotal b { color: var(--text); }
+.mode.off { opacity: .45; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .chips:empty { display: none; }
 .chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--card2); color: #cfcfe0;

@@ -32,6 +32,7 @@
 ## Features
 
 - **Trim the video** by dragging two handles on the filmstrip. The maximum length is **59.999 s** by default; after export ShortMaker measures the real file and trims again if needed, so the result is always under 60 s.
+- **Join up to 3 videos**: hold Ctrl in the file dialog to pick several clips, trim each one, reorder them, and ShortMaker joins them into one Short that stays under the limit.
 - **Pick the music segment** on the waveform, just like Instagram's music editor. Zoom in for precise placement, and click anywhere on the waveform to listen from that point.
 - **Download music from a link** with the bundled [yt-dlp](https://github.com/yt-dlp/yt-dlp): best available audio stream, extracted without re-encoding.
 - **Two export modes**: lossless stream copy (done in seconds) or frame-accurate re-encode with NVIDIA NVENC, falling back to the CPU.
@@ -56,6 +57,8 @@
 ### 1. Pick the video and the music
 
 Double-click the video frame on the left to choose a vertical video, then double-click the waveform to choose a song (mp3, m4a, wav, flac, opus, webm…). You can also drag files from Explorer, or paste a YouTube link and click **Tải nhạc** (download music).
+
+To join clips, hold Ctrl and pick up to 3 videos at once; they appear as tabs above the filmstrip (click a tab to trim that clip, ‹ › to reorder, ✕ to remove, **+ Thêm video** to add one). The total length is what counts against the limit. Clips with the same size and format are joined without re-encoding; otherwise ShortMaker re-encodes them at the largest size, with black bars where the shape differs.
 
 <img src="docs/demo/pick-files.gif" width="820" alt="Picking a video and a song by double-clicking">
 

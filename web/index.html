@@ -21,12 +21,12 @@
 
 <main class="layout">
   <section class="stage">
-    <div class="phone" id="phone" title="Nhấn đúp để chọn video khác">
+    <div class="phone" id="phone" title="Nhấn đúp để chọn video (tối đa 3 video để ghép, giữ Ctrl để chọn nhiều)">
       <video id="video" muted playsinline preload="auto"></video>
       <div class="empty" id="emptyVideo">
         <svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2.5l4-2.5v12l-4-2.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
         <div>Nhấn đúp để chọn video dọc</div>
-        <small>hoặc kéo thả tệp vào đây</small>
+        <small>chọn tối đa 3 video để ghép (giữ Ctrl khi bấm), hoặc kéo thả tệp vào đây</small>
       </div>
       <div class="overlay hidden" id="overlay"><div class="spinner"></div><div id="overlayText"></div></div>
       <div class="durbadge hidden" id="durBadge">0</div>
@@ -47,8 +47,9 @@
     <div class="card">
       <div class="card-head">
         <h2>Đoạn video</h2>
-        <span class="file" id="videoName">Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn</span>
+        <span class="file" id="videoName">Chưa chọn video, nhấn đúp vào khung hình bên trái để chọn (tối đa 3 video)</span>
       </div>
+      <div class="clips hidden" id="clips"></div>
       <div class="chips" id="videoChips"></div>
       <div class="trim disabled" id="trim">
         <div class="thumbs" id="thumbs"></div>

@@ -21,13 +21,23 @@ cạnh video gốc.
 Cách dùng
 ---------
 1. Nhấn đúp vào khung video bên trái (hoặc kéo thả tệp video vào cửa sổ,
-   hoặc Ctrl + O). Nhấn đúp lần nữa để đổi sang video khác.
+   hoặc Ctrl + O). Nhấn đúp lần nữa để chọn lại video.
    Bấm một lần vào khung video để phát / dừng.
-2. Ở dải hình "Đoạn video":
+   Ghép nhiều video: trong hộp chọn tệp, giữ Ctrl rồi bấm để chọn tối đa
+   3 video. Các video được xếp theo tên tệp và nối liền nhau thành một video.
+   Trên thanh các đoạn (phía trên dải hình):
+   - Bấm vào một đoạn để cắt đoạn đó.
+   - Nút ‹ › để đổi thứ tự, nút ✕ để bỏ video đó.
+   - "+ Thêm video" để thêm video vào cuối (khi chưa đủ 3).
+   Tổng độ dài các đoạn không vượt quá ô "Tối đa". Video cùng kích thước và
+   định dạng thì vẫn nối được bằng "Giữ nguyên gốc"; khác nhau thì app tự
+   chuyển sang "Cắt chính xác từng khung hình", lấy kích thước lớn nhất và
+   thêm viền đen cho video khác tỉ lệ.
+2. Ở dải hình "Đoạn video" (của đoạn đang chọn):
    - Kéo tay cầm vàng bên trái để chọn điểm đầu, bên phải để chọn điểm cuối.
    - Kéo phần giữa khung vàng để dời cả đoạn.
    - Hoặc gõ số giây vào ô "Bắt đầu" / "Kết thúc".
-   - Ô "Tối đa" mặc định 59,999 giây, đoạn chọn không bao giờ dài hơn số này.
+   - Ô "Tối đa" mặc định 59,999 giây, tổng các đoạn không bao giờ dài hơn số này.
      Khi xuất, app đo lại tệp thật và tự cắt bớt nếu cần, nên tệp luôn dưới
      1 phút. Vì khung hình cuối được tính trọn, độ dài thật thường dừng ở
      khung hình gần nhất: 59,967 giây với video 30 fps, 59,984 giây với 60 fps.
@@ -37,7 +47,9 @@ Cách dùng
    Kéo khung màu trên dạng sóng để chọn đoạn nhạc, giống trên Instagram.
    Bấm (không kéo) vào một chỗ trên dạng sóng để nghe ngay từ chỗ đó; bấm ra
    ngoài khung thì khung chuyển tới, bắt đầu đúng chỗ bấm.
-4. Bấm nút phát (hoặc phím cách) để xem thử video có nhạc.
+4. Bấm nút phát (hoặc phím cách) để xem thử video có nhạc. Khi ghép nhiều
+   video, đoạn này hết thì tự chạy sang đoạn sau; vạch vàng có số trên khung
+   nhạc cho biết chỗ chuyển sang video 2, 3.
 5. Chọn cách xuất rồi bấm "Xuất video" và chọn nơi lưu.
 6. Xuất xong, bấm "Làm video khác" (hoặc F2) để làm lại từ đầu: video, nhạc,
    đoạn cắt, âm lượng đều được xoá. Thư mục lưu, phím tắt và độ dài tối đa

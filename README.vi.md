@@ -32,6 +32,7 @@
 ## Tính năng
 
 - **Cắt video** bằng cách kéo hai tay cầm trên dải hình. Độ dài tối đa mặc định **59,999 giây**; xuất xong app đo lại tệp thật và tự cắt bớt nếu cần, nên tệp luôn dưới 60 giây.
+- **Ghép tối đa 3 video**: giữ Ctrl trong hộp chọn tệp để chọn nhiều video, cắt từng video, đổi thứ tự, rồi app nối thành một video, tổng vẫn dưới giới hạn.
 - **Chọn đoạn nhạc** trên dạng sóng, giống trình chỉnh nhạc của Instagram. Phóng to để căn chính xác, bấm vào chỗ bất kỳ trên dạng sóng để nghe ngay từ đó.
 - **Tải nhạc bằng link** qua [yt-dlp](https://github.com/yt-dlp/yt-dlp) kèm sẵn: lấy luồng âm thanh tốt nhất, chỉ tách ra chứ không nén lại.
 - **Hai cách xuất**: sao chép luồng hình không nén lại (xong trong vài giây) hoặc cắt chính xác từng khung hình bằng NVIDIA NVENC, không có card NVIDIA thì dùng CPU.
@@ -54,6 +55,8 @@
 ### 1. Chọn video và nhạc
 
 Nhấn đúp vào khung video bên trái để chọn video dọc, rồi nhấn đúp vào khung dạng sóng để chọn bài nhạc (mp3, m4a, wav, flac, opus, webm…). Bạn cũng có thể kéo thả tệp từ Explorer, hoặc dán link YouTube rồi bấm **Tải nhạc**.
+
+Để ghép, giữ Ctrl và chọn tối đa 3 video cùng lúc; mỗi video thành một ô phía trên dải hình (bấm ô để cắt video đó, ‹ › để đổi thứ tự, ✕ để bỏ, **+ Thêm video** để thêm). Giới hạn tính theo tổng độ dài. Video cùng kích thước và định dạng được nối mà không nén lại; khác nhau thì app nén lại theo kích thước lớn nhất, video khác tỉ lệ có thêm viền đen.
 
 <img src="docs/demo/pick-files.gif" width="820" alt="Nhấn đúp để chọn video và bài nhạc">
 

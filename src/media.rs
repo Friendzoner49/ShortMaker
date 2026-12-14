@@ -4,6 +4,7 @@ use crate::config;
 use crate::util::{command, ff, log, short_err};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -45,14 +46,24 @@ pub struct AudioInfo {
     pub codec: String,
 }
 
+/// Số video tối đa được cắt ghép trong một lần xuất.
+pub const MAX_CLIPS: usize = 3;
+
 #[derive(Default)]
 pub struct State {
-    pub video: Option<VideoInfo>,
+    /// Các video đang mở (tối đa vài đoạn để cắt ghép), tìm theo id.
+    pub videos: Vec<VideoInfo>,
     pub audio: Option<AudioInfo>,
-    pub keyframes: Option<Vec<f64>>,
-    pub v_proxy: Option<PathBuf>,
+    pub keyframes: HashMap<u64, Vec<f64>>,
+    pub v_proxy: HashMap<u64, PathBuf>,
     pub a_proxy: Option<PathBuf>,
     next_id: u64,
+}
+
+impl State {
+    pub fn video(&self, id: u64) -> Option<VideoInfo> {
+        self.videos.iter().find(|v| v.id == id).cloned()
+    }
 }
 
 pub static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -68,13 +79,20 @@ pub fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 // ---------- tiến trình con ----------
 
 static CHILDREN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-/// Tiến trình đang quét keyframe (dừng khi mở video khác hoặc làm lại từ đầu).
-static KF_PID: Mutex<Option<u32>> = Mutex::new(None);
+/// Tiến trình đang quét keyframe của từng video (dừng khi bỏ video đó hoặc làm lại từ đầu).
+static KF_PID: Mutex<Vec<(u64, u32)>> = Mutex::new(Vec::new());
 
-fn stop_keyframe_scan() {
-    if let Some(pid) = KF_PID.lock().unwrap().take() {
+/// Dừng quét keyframe của một video (`None`: của mọi video).
+fn stop_keyframe_scan(id: Option<u64>) {
+    let pids: Vec<u32> = {
+        let mut g = KF_PID.lock().unwrap();
+        let (stop, keep): (Vec<_>, Vec<_>) = g.drain(..).partition(|(v, _)| id.map_or(true, |i| i == *v));
+        *g = keep;
+        stop.into_iter().map(|(_, p)| p).collect()
+    };
+    if !pids.is_empty() {
         // Dừng ở luồng riêng để không làm chậm việc mở video mới.
-        std::thread::spawn(move || kill_pid(pid));
+        std::thread::spawn(move || pids.into_iter().for_each(kill_pid));
     }
 }
 
@@ -250,17 +268,18 @@ pub fn open_video(path: &str) -> Result<VideoInfo, String> {
         return Err("Không xác định được độ dài video.".into());
     }
 
-    stop_keyframe_scan();
-    let info = with_state(|st| {
+    let (info, dropped) = with_state(|st| {
         st.next_id += 1;
         info.id = st.next_id;
-        st.video = Some(info.clone());
-        st.keyframes = None;
-        if let Some(p) = st.v_proxy.take() {
-            let _ = std::fs::remove_file(p);
-        }
-        info
+        st.videos.push(info.clone());
+        // Phòng khi giao diện quên đóng: chỉ giữ vài video mở gần nhất.
+        let extra = st.videos.len().saturating_sub(MAX_CLIPS * 2);
+        let dropped: Vec<u64> = st.videos.drain(..extra).map(|v| v.id).collect();
+        (info, dropped)
     });
+    for id in dropped {
+        close_video(id);
+    }
     let i2 = info.clone();
     std::thread::spawn(move || load_keyframes(i2));
     Ok(info)
@@ -281,7 +300,7 @@ fn load_keyframes(info: VideoInfo) {
     let Ok(mut child) = child else { return };
     let pid = child.id();
     CHILDREN.lock().unwrap().push(pid);
-    *KF_PID.lock().unwrap() = Some(pid);
+    KF_PID.lock().unwrap().push((info.id, pid));
     let mut kfs = Vec::new();
     for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
         let parts: Vec<&str> = line.split(',').collect();
@@ -295,31 +314,39 @@ fn load_keyframes(info: VideoInfo) {
     }
     let _ = child.wait();
     CHILDREN.lock().unwrap().retain(|p| *p != pid);
-    {
-        let mut k = KF_PID.lock().unwrap();
-        if *k == Some(pid) {
-            *k = None;
-        }
-    }
+    KF_PID.lock().unwrap().retain(|(_, p)| *p != pid);
     kfs.sort_by(|a, b| a.partial_cmp(b).unwrap());
     kfs.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     with_state(|st| {
-        if st.video.as_ref().map(|v| v.id) == Some(info.id) {
-            st.keyframes = Some(kfs);
+        if st.videos.iter().any(|v| v.id == info.id) {
+            st.keyframes.insert(info.id, kfs);
         }
     });
 }
 
+/// Bỏ một video khỏi danh sách đang mở (khi xoá đoạn hoặc chọn lại video).
+pub fn close_video(id: u64) {
+    stop_keyframe_scan(Some(id));
+    let proxy = with_state(|st| {
+        st.videos.retain(|v| v.id != id);
+        st.keyframes.remove(&id);
+        st.v_proxy.remove(&id)
+    });
+    if let Some(p) = proxy {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 /// Bỏ video và nhạc đang mở để làm video khác (thiết lập vẫn giữ nguyên).
 pub fn reset() {
-    stop_keyframe_scan();
-    let (vp, ap) = with_state(|st| {
-        st.video = None;
+    stop_keyframe_scan(None);
+    let (vps, ap) = with_state(|st| {
+        st.videos.clear();
         st.audio = None;
-        st.keyframes = None;
-        (st.v_proxy.take(), st.a_proxy.take())
+        st.keyframes.clear();
+        (st.v_proxy.drain().map(|(_, p)| p).collect::<Vec<_>>(), st.a_proxy.take())
     });
-    for p in [vp, ap].into_iter().flatten() {
+    for p in vps.into_iter().chain(ap) {
         let _ = std::fs::remove_file(p);
     }
 }
@@ -363,7 +390,7 @@ pub fn thumbnail(id: u64, at: f64, h: u32) -> Result<Vec<u8>, String> {
         *n += 1;
     }
     // Ảnh của video cũ (đã đổi sang video khác) thì bỏ qua, không tốn thời gian chạy ffmpeg.
-    let v = match with_state(|st| st.video.clone()).filter(|v| v.id == id) {
+    let v = match with_state(|st| st.video(id)) {
         Some(v) => v,
         None => {
             let (m, cv) = &THUMB_SLOTS;
@@ -439,9 +466,10 @@ pub fn waveform(n: usize) -> Result<(Vec<f64>, f64), String> {
 
 static PROXY_LOCK: Mutex<()> = Mutex::new(());
 
-pub fn make_proxy(kind: &str) -> Result<(), String> {
+pub fn make_proxy(kind: &str, id: u64) -> Result<(), String> {
     let _g = PROXY_LOCK.lock().unwrap();
-    let (v, a, vp, ap) = with_state(|st| (st.video.clone(), st.audio.clone(), st.v_proxy.clone(), st.a_proxy.clone()));
+    let (v, a, vp, ap) =
+        with_state(|st| (st.video(id), st.audio.clone(), st.v_proxy.get(&id).cloned(), st.a_proxy.clone()));
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
     let ffm = ffmpeg()?;
     let s = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<String>>();
@@ -494,11 +522,16 @@ pub fn make_proxy(kind: &str) -> Result<(), String> {
     for args in attempts {
         match run_output(&ffm, &args, Duration::from_secs(1800)) {
             Ok(_) => {
-                with_state(|st| {
-                    if st.video.as_ref().map(|x| x.id) == Some(v.id) {
-                        st.v_proxy = Some(out.clone());
+                let keep = with_state(|st| {
+                    let open = st.videos.iter().any(|x| x.id == v.id);
+                    if open {
+                        st.v_proxy.insert(v.id, out.clone());
                     }
+                    open
                 });
+                if !keep {
+                    let _ = std::fs::remove_file(&out);
+                }
                 return Ok(());
             }
             Err(e) => last = e,
@@ -530,11 +563,20 @@ pub fn nvenc_available() -> bool {
 
 // ---------- xuất video ----------
 
+/// Một đoạn video trong lần xuất: id của video đã mở và đoạn chọn trong video đó.
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipReq {
+    pub id: u64,
+    pub start: f64,
+    pub end: f64,
+}
+
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportReq {
-    pub v_start: f64,
-    pub v_end: f64,
+    /// Các đoạn video theo thứ tự ghép (1 đến 3 đoạn).
+    pub clips: Vec<ClipReq>,
     pub m_start: f64,
     pub mode: String, // "copy" | "precise"
     #[serde(default)]
@@ -702,24 +744,65 @@ fn mp4_box_duration(path: &Path) -> Option<f64> {
     if best > 0.0 { Some(best) } else { None }
 }
 
+/// Một đoạn đã kiểm tra: video, điểm đầu và độ dài (giây).
+#[derive(Clone)]
+struct Seg {
+    v: VideoInfo,
+    start: f64,
+    len: f64,
+}
+
+/// Các video ghép được mà không nén lại: cùng codec, kích thước, kiểu điểm ảnh và hướng xoay.
+pub fn copy_compatible(vs: &[VideoInfo]) -> bool {
+    vs.windows(2).all(|w| {
+        let (a, b) = (&w[0], &w[1]);
+        a.codec == b.codec && a.width == b.width && a.height == b.height && a.pix_fmt == b.pix_fmt && a.rotation == b.rotation
+    })
+}
+
 pub fn start_export(mut req: ExportReq) -> Result<(), String> {
-    let (v, a) = with_state(|st| (st.video.clone(), st.audio.clone()));
-    let (Some(v), Some(a)) = (v, a) else {
+    if req.clips.is_empty() {
+        return Err("Cần chọn video trước khi xuất.".into());
+    }
+    if req.clips.len() > MAX_CLIPS {
+        return Err(format!("Chỉ ghép được tối đa {MAX_CLIPS} video."));
+    }
+    let (vids, a) = with_state(|st| (req.clips.iter().map(|c| st.video(c.id)).collect::<Vec<_>>(), st.audio.clone()));
+    let Some(a) = a else {
         return Err("Cần chọn cả video và nhạc trước khi xuất.".into());
     };
     if req.output.is_empty() {
         return Err("Chưa chọn nơi lưu.".into());
     }
-    if same_path(&req.output, &v.path) || same_path(&req.output, &a.path) {
+    let mut segs = Vec::new();
+    for (c, v) in req.clips.iter().zip(vids) {
+        let v = v.ok_or("Một video đã bị đóng, hãy chọn lại.")?;
+        if same_path(&req.output, &v.path) {
+            return Err("Không thể ghi đè lên tệp gốc. Hãy chọn tên khác.".into());
+        }
+        let len = c.end.min(v.duration) - c.start;
+        if c.start < 0.0 || len < 0.1 {
+            return Err(format!("Đoạn cắt từ “{}” quá ngắn.", v.name));
+        }
+        segs.push(Seg { v, start: c.start, len });
+    }
+    if same_path(&req.output, &a.path) {
         return Err("Không thể ghi đè lên tệp gốc. Hãy chọn tên khác.".into());
     }
     if !(req.max_dur > 0.0) || req.max_dur > MAX_LIMIT {
         req.max_dur = MAX_LIMIT;
     }
     req.max_dur = (req.max_dur * 1000.0).floor() / 1000.0;
-    let dur = (req.v_end - req.v_start).min(req.max_dur).min(v.duration - req.v_start);
-    if req.v_start < 0.0 || dur < 0.5 {
+    let total: f64 = segs.iter().map(|s| s.len).sum();
+    let dur = total.min(req.max_dur);
+    if dur < 0.5 {
         return Err("Đoạn video quá ngắn.".into());
+    }
+    let mut note = "";
+    if req.mode == "copy" && segs.len() > 1 && !copy_compatible(&segs.iter().map(|s| s.v.clone()).collect::<Vec<_>>()) {
+        // Video khác kích thước hoặc định dạng thì không nối thẳng được, phải nén lại.
+        req.mode = "precise".into();
+        note = " · nén lại vì các video khác thông số";
     }
     if !(req.volume > 0.0 && req.volume <= 4.0) {
         req.volume = 1.0;
@@ -738,7 +821,8 @@ pub fn start_export(mut req: ExportReq) -> Result<(), String> {
         });
     }
     *CANCELLED.lock().unwrap() = false;
-    std::thread::spawn(move || run_export(req, v, a, dur));
+    let note = note.to_string();
+    std::thread::spawn(move || run_export(req, segs, a, dur, note));
     Ok(())
 }
 
@@ -772,14 +856,53 @@ struct Plan {
     args: Vec<String>,
 }
 
-fn build_plans(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out: &str) -> Vec<Plan> {
+/// Điểm đầu thật ở chế độ giữ nguyên gốc: khung hình chính gần nhất không sau điểm đã chọn.
+fn keyframe_before(seg: &Seg) -> Option<f64> {
+    with_state(|st| st.keyframes.get(&seg.v.id).cloned())
+        .and_then(|k| k.into_iter().filter(|t| *t <= seg.start + 0.0005).last())
+}
+
+/// Danh sách nối cho ffmpeg (concat): mỗi video kèm điểm vào và điểm ra.
+fn write_concat_list(segs: &[Seg]) -> Result<PathBuf, String> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let path = crate::util::tmp_dir().join(format!("noi-{stamp}.txt"));
+    let mut txt = String::from("ffconcat version 1.0\n");
+    for (i, seg) in segs.iter().enumerate() {
+        let start = keyframe_before(seg).unwrap_or(seg.start);
+        let end = seg.start + seg.len;
+        let file = seg.v.path.replace('\\', "/").replace('\'', "'\\''");
+        txt.push_str(&format!("file '{file}'\ninpoint {}\n", ff(start + seg.v.start_time)));
+        // Đoạn cuối để dư một chút: độ dài tệp do -t quyết định, nhờ vậy đo và chỉnh được sát giới hạn.
+        let out = if i + 1 == segs.len() { end + 1.0 } else { end };
+        if out < seg.v.duration {
+            txt.push_str(&format!("outpoint {}\n", ff(out + seg.v.start_time)));
+        }
+    }
+    std::fs::write(&path, txt).map_err(|e| format!("Không ghi được tệp tạm: {e}"))?;
+    Ok(path)
+}
+
+/// Kích thước khung hình khi hiển thị (đã tính xoay), làm tròn số chẵn.
+fn display_size(v: &VideoInfo) -> (i64, i64) {
+    let rot = v.rotation.abs() % 180 == 90;
+    let (w, h) = if rot { (v.height, v.width) } else { (v.width, v.height) };
+    (w.max(2) / 2 * 2, h.max(2) / 2 * 2)
+}
+
+fn build_plans(req: &ExportReq, segs: &[Seg], a: &AudioInfo, dur: f64, tmp_out: &str, list: Option<&Path>) -> Vec<Plan> {
     let s = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-    let common = |pre: &[&str], vstart: f64, venc: &[String]| -> Vec<String> {
+    let v = &segs[0].v; // video đầu quyết định định dạng, màu và kích thước của tệp xuất
+    let multi = segs.len() > 1;
+    // inputs: phần đầu vào video; vmap: luồng hình đưa ra; filter: bộ lọc ghép (nếu có)
+    let common = |pre: &[&str], inputs: Vec<String>, n_in: usize, vmap: &str, filter: Option<String>, venc: &[String]| -> Vec<String> {
         let mut x = s(&["-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats"]);
         x.extend(s(pre));
-        x.extend(["-ss".into(), ff(vstart), "-i".into(), v.path.clone()]);
+        x.extend(inputs);
         x.extend(["-ss".into(), ff(req.m_start.max(0.0)), "-i".into(), a.path.clone()]);
-        x.extend(s(&["-map", "0:v:0", "-map", "1:a:0", "-t"]));
+        if let Some(f) = filter {
+            x.extend(["-filter_complex".into(), f]);
+        }
+        x.extend(["-map".into(), vmap.to_string(), "-map".into(), format!("{n_in}:a:0"), "-t".into()]);
         x.push(ff(dur));
         x.extend(venc.iter().cloned());
         x.extend(audio_args(req, dur));
@@ -787,22 +910,26 @@ fn build_plans(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out:
         x.push(tmp_out.to_string());
         x
     };
+    let one_input = |start: f64| vec!["-ss".into(), ff(start), "-i".into(), v.path.clone()];
 
     if req.mode == "copy" {
-        // Không nén lại: chất lượng y hệt gốc. Điểm đầu đã được khớp vào keyframe ở giao diện;
-        // cộng 1 ms để ffmpeg chắc chắn chọn đúng keyframe đó (không lùi về keyframe trước).
+        // Không nén lại: chất lượng y hệt gốc. Điểm đầu đã được khớp vào keyframe ở giao diện.
         let mut venc = s(&["-c:v", "copy", "-avoid_negative_ts", "make_zero"]);
         if v.codec == "hevc" {
             venc.extend(s(&["-tag:v", "hvc1"]));
         }
-        let start = with_state(|st| st.keyframes.clone())
-            .and_then(|k| k.into_iter().filter(|t| *t <= req.v_start + 0.0005).last())
-            .map(|kf| kf + 0.001)
-            .unwrap_or(req.v_start);
-        return vec![Plan { name: "Giữ nguyên gốc (không nén lại)", args: common(&[], start, &venc) }];
+        if let (true, Some(list)) = (multi, list) {
+            // Nối thẳng các đoạn bằng danh sách concat (cùng codec và kích thước).
+            let inputs = vec!["-f".into(), "concat".into(), "-safe".into(), "0".into(), "-i".into(), list.to_string_lossy().to_string()];
+            return vec![Plan { name: "Giữ nguyên gốc (nối không nén lại)", args: common(&[], inputs, 1, "0:v:0", None, &venc) }];
+        }
+        // Cộng 1 ms để ffmpeg chắc chắn chọn đúng keyframe đó (không lùi về keyframe trước).
+        let start = keyframe_before(&segs[0]).map(|kf| kf + 0.001).unwrap_or(segs[0].start);
+        return vec![Plan { name: "Giữ nguyên gốc (không nén lại)", args: common(&[], one_input(start), 1, "0:v:0", None, &venc) }];
     }
 
-    let use_hevc = v.codec == "hevc" || v.ten_bit || v.codec == "vp9" || v.codec == "av1";
+    let ten_bit = v.ten_bit;
+    let use_hevc = segs.iter().any(|g| g.v.codec == "hevc" || g.v.ten_bit || g.v.codec == "vp9" || g.v.codec == "av1");
     let mut color = Vec::new();
     for (flag, val) in [
         ("-color_primaries", &v.color_primaries),
@@ -822,7 +949,7 @@ fn build_plans(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out:
     let timing = s(&["-fps_mode", "passthrough"]);
 
     let (mut nv, mut cpu) = if use_hevc {
-        let (pix, prof, cpix) = if v.ten_bit { ("p010le", "main10", "yuv420p10le") } else { ("yuv420p", "main", "yuv420p") };
+        let (pix, prof, cpix) = if ten_bit { ("p010le", "main10", "yuv420p10le") } else { ("yuv420p", "main", "yuv420p") };
         (
             s(&["-c:v", "hevc_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0",
                 "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "20", "-profile:v", prof, "-pix_fmt", pix, "-tag:v", "hvc1"]),
@@ -840,9 +967,36 @@ fn build_plans(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out:
     cpu.extend(color);
     cpu.extend(timing);
 
+    // Nhiều đoạn: cắt từng video, đưa về cùng một kích thước (thêm viền đen nếu khác tỉ lệ) rồi nối.
+    let (inputs, n_in, vmap, filter) = if multi {
+        // Lấy kích thước lớn nhất trong các video để không làm giảm nét video nào.
+        let (w, h) = segs.iter().map(|g| display_size(&g.v)).max_by_key(|(w, h)| w * h).unwrap_or((1080, 1920));
+        let fmt = if ten_bit { "yuv420p10le" } else { "yuv420p" };
+        let mut inputs = Vec::new();
+        let mut f = String::new();
+        for (i, g) in segs.iter().enumerate() {
+            inputs.extend(["-ss".into(), ff(g.start), "-t".into(), ff(g.len), "-i".into(), g.v.path.clone()]);
+            f.push_str(&format!(
+                "[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format={fmt},settb=AVTB,setpts=PTS-STARTPTS[v{i}];"
+            ));
+        }
+        for i in 0..segs.len() {
+            f.push_str(&format!("[v{i}]"));
+        }
+        f.push_str(&format!("concat=n={}:v=1:a=0[vout]", segs.len()));
+        (inputs, segs.len(), "[vout]".to_string(), Some(f))
+    } else {
+        (one_input(segs[0].start), 1, "0:v:0".to_string(), None)
+    };
+
     let mut plans = Vec::new();
     if nvenc_available() {
-        plans.push(Plan { name: "Card NVIDIA (NVENC, giải mã bằng GPU)", args: common(&["-hwaccel", "cuda"], req.v_start, &nv) });
+        if !multi {
+            plans.push(Plan {
+                name: "Card NVIDIA (NVENC, giải mã bằng GPU)",
+                args: common(&["-hwaccel", "cuda"], inputs.clone(), n_in, &vmap, filter.clone(), &nv),
+            });
+        }
         // Bản dự phòng: bỏ các tuỳ chọn nâng cao phòng khi driver cũ không hỗ trợ.
         let mut safe: Vec<String> = Vec::new();
         let mut skip = 0;
@@ -861,18 +1015,35 @@ fn build_plans(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out:
             }
             safe.push(a.clone());
         }
-        plans.push(Plan { name: "Card NVIDIA (NVENC)", args: common(&[], req.v_start, &safe) });
+        if multi {
+            plans.push(Plan { name: "Card NVIDIA (NVENC)", args: common(&[], inputs.clone(), n_in, &vmap, filter.clone(), &nv) });
+        }
+        plans.push(Plan { name: "Card NVIDIA (NVENC)", args: common(&[], inputs.clone(), n_in, &vmap, filter.clone(), &safe) });
     }
-    plans.push(Plan { name: "CPU (x264/x265)", args: common(&[], req.v_start, &cpu) });
+    plans.push(Plan { name: "CPU (x264/x265)", args: common(&[], inputs, n_in, &vmap, filter, &cpu) });
     plans
 }
 
-fn run_export(req: ExportReq, v: VideoInfo, a: AudioInfo, dur: f64) {
+fn run_export(req: ExportReq, segs: Vec<Seg>, a: AudioInfo, dur: f64, note: String) {
     let started = Instant::now();
     let out = PathBuf::from(&req.output);
     let ext = out.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "mp4".into());
     let tmp_out = out.with_extension(format!("dang-xuat.{ext}")).to_string_lossy().to_string();
-    let plans = build_plans(&req, &v, &a, dur, &tmp_out);
+    let list = if req.mode == "copy" && segs.len() > 1 {
+        match write_concat_list(&segs) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                set_job(|j| {
+                    j.state = "error".into();
+                    j.message = e;
+                });
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    let plans = build_plans(&req, &segs, &a, dur, &tmp_out, list.as_deref());
     let n = plans.len();
     let mut last_err = String::new();
     let mut ok = false;
@@ -880,8 +1051,9 @@ fn run_export(req: ExportReq, v: VideoInfo, a: AudioInfo, dur: f64) {
         if *CANCELLED.lock().unwrap() {
             break;
         }
+        let enc = format!("{}{}", p.name, note);
         set_job(|j| {
-            j.encoder = p.name.into();
+            j.encoder = enc;
             j.progress = 0.0;
             j.message = "Đang xuất…".into();
         });
@@ -892,7 +1064,7 @@ fn run_export(req: ExportReq, v: VideoInfo, a: AudioInfo, dur: f64) {
                 // Đo độ dài thật của tệp (tính cả khung hình cuối và phần đệm của âm thanh).
                 // Vượt giới hạn thì cắt ngắn lại; ở chế độ giữ nguyên gốc còn ngắn quá nhiều
                 // thì nới thêm một lần để sát giới hạn nhất có thể.
-                if let Err(e) = fit_under_limit(&req, &v, &a, dur, &tmp_out, i) {
+                if let Err(e) = fit_under_limit(&req, &segs, &a, dur, &tmp_out, i, list.as_deref()) {
                     ok = false;
                     last_err = e;
                 }
@@ -910,6 +1082,9 @@ fn run_export(req: ExportReq, v: VideoInfo, a: AudioInfo, dur: f64) {
                 }
             }
         }
+    }
+    if let Some(l) = &list {
+        let _ = std::fs::remove_file(l);
     }
     if *CANCELLED.lock().unwrap() {
         let _ = std::fs::remove_file(&tmp_out);
@@ -945,15 +1120,18 @@ fn run_export(req: ExportReq, v: VideoInfo, a: AudioInfo, dur: f64) {
     });
 }
 
-fn fit_under_limit(req: &ExportReq, v: &VideoInfo, a: &AudioInfo, dur: f64, tmp_out: &str, plan: usize) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+fn fit_under_limit(req: &ExportReq, segs: &[Seg], a: &AudioInfo, dur: f64, tmp_out: &str, plan: usize, list: Option<&Path>) -> Result<(), String> {
     let limit = req.max_dur;
-    let frame = if v.fps > 1.0 { 1.0 / v.fps } else { 1.0 / 30.0 };
+    // Phần bị cắt bớt luôn ở cuối, tức đoạn video cuối cùng.
+    let last = &segs[segs.len() - 1].v;
+    let frame = if last.fps > 1.0 { 1.0 / last.fps } else { 1.0 / 30.0 };
     let rerun = |t: f64| -> Result<f64, String> {
         set_job(|j| {
             j.progress = 0.0;
             j.message = "Đang chỉnh cho sát giới hạn…".into();
         });
-        let args = build_plans(req, v, a, t, tmp_out).into_iter().nth(plan).map(|p| p.args).unwrap_or_default();
+        let args = build_plans(req, segs, a, t, tmp_out, list).into_iter().nth(plan).map(|p| p.args).unwrap_or_default();
         log(&format!("re-export -t {t:.6}: ffmpeg {}", args.join(" ")));
         run_ffmpeg_progress(&args, t)?;
         let real = output_duration(tmp_out)?;
